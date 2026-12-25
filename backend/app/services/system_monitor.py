@@ -1,4 +1,4 @@
-"""Hardware telemetry monitor for MI9 Mini PC (Ubuntu Server live & dev demo)."""
+"""Hardware telemetry monitor for homeserver (Ubuntu Server live & dev demo)."""
 
 from __future__ import annotations
 
@@ -21,22 +21,13 @@ _prev_net: tuple[float, int, int] | None = None
 _demo_start = time.monotonic()
 
 MI9_SPEC_ROWS = [
-    {"component": "Modello", "spec": "MI9"},
-    {"component": "Processore", "spec": "AMD Ryzen 5 7640HS"},
-    {"component": "Architettura", "spec": "Zen 4 (4 nm)"},
-    {"component": "Core / Thread", "spec": "6 core / 12 thread"},
-    {"component": "Frequenza base", "spec": "4,3 GHz"},
-    {"component": "Frequenza boost", "spec": "5,0 GHz"},
-    {"component": "Cache L2", "spec": "6 MB"},
-    {"component": "Cache L3", "spec": "16 MB"},
-    {"component": "RAM", "spec": "16 GB"},
-    {"component": "SSD", "spec": "256 GB"},
-    {"component": "GPU integrata", "spec": "AMD Radeon 760M"},
-    {"component": "Architettura GPU", "spec": "RDNA 3"},
-    {"component": "Compute Unit", "spec": "8 CU"},
-    {"component": "Frequenza GPU", "spec": "2,6 GHz"},
-    {"component": "TDP processore", "spec": "35–54 W"},
-    {"component": "Sistema operativo previsto", "spec": "Ubuntu Server"},
+    {"component": "Modello", "spec": "Mini PC"},
+    {"component": "Processore", "spec": "AMD Ryzen 3 4300U"},
+    {"component": "Core / Thread", "spec": "4 core / 4 thread"},
+    {"component": "RAM", "spec": "16 GB (14.1 GiB utilizzabili)"},
+    {"component": "SSD", "spec": "468 GB"},
+    {"component": "GPU integrata", "spec": "AMD Radeon Graphics"},
+    {"component": "Sistema operativo", "spec": "Ubuntu Server 26.04.1 LTS"},
 ]
 
 
@@ -57,43 +48,133 @@ def _read_int_file(path: Path) -> int | None:
 
 
 def _read_linux_cpu_model() -> str:
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        try:
-            for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if line.lower().startswith("model name"):
-                    _, val = line.split(":", 1)
-                    if val.strip():
-                        return val.strip()
-        except OSError:
-            pass
+    for cpuinfo in (Path("/host/proc/cpuinfo"), Path("/proc/cpuinfo")):
+        if cpuinfo.exists():
+            try:
+                for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.lower().startswith("model name"):
+                        _, val = line.split(":", 1)
+                        if val.strip():
+                            return val.strip()
+            except OSError:
+                pass
     return platform.processor() or "x86_64 CPU"
 
 
-def _read_amd_igpu_sysfs() -> dict[str, Any]:
-    """Read AMD Radeon 760M sysfs metrics when running on Linux."""
-    drm_root = Path("/sys/class/drm")
-    if not drm_root.exists():
-        return {"load_percent": 0.0, "vram_used_mb": 0, "vram_total_mb": 0, "temp_c": None}
+def _read_host_hostname() -> str:
+    host_hn = Path("/host/etc/hostname")
+    if host_hn.exists():
+        try:
+            val = host_hn.read_text(encoding="utf-8", errors="ignore").strip()
+            if val:
+                return val
+        except OSError:
+            pass
+    return platform.node()
 
-    for card_dir in sorted(drm_root.glob("card*/device")):
-        busy = _read_int_file(card_dir / "gpu_busy_percent")
-        if busy is None:
-            continue
-        vram_used = _read_int_file(card_dir / "mem_info_vram_used") or 0
-        vram_total = _read_int_file(card_dir / "mem_info_vram_total") or 0
-        temp_c: float | None = None
-        for hwmon_temp in card_dir.glob("hwmon/hwmon*/temp1_input"):
-            raw = _read_int_file(hwmon_temp)
-            if raw is not None:
-                temp_c = round(raw / 1000.0, 1)
-                break
-        return {
-            "load_percent": float(busy),
-            "vram_used_mb": round(vram_used / (1024 * 1024)),
-            "vram_total_mb": round(vram_total / (1024 * 1024)),
-            "temp_c": temp_c,
-        }
+
+def _read_host_os_pretty() -> str:
+    for rel in (Path("/host/etc/os-release"), Path("/etc/os-release")):
+        if rel.exists():
+            try:
+                for line in rel.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.startswith("PRETTY_NAME="):
+                        return line.split("=", 1)[1].strip().strip('"')
+            except OSError:
+                pass
+    return f"{platform.system()} {platform.release()}"
+
+
+def _read_host_uptime_seconds() -> int:
+    host_up = Path("/host/proc/uptime")
+    if host_up.exists():
+        try:
+            first = host_up.read_text(encoding="utf-8").split()[0]
+            return max(0, int(float(first)))
+        except (OSError, ValueError, IndexError):
+            pass
+    return max(0, int(time.time() - psutil.boot_time()))
+
+
+def _read_host_memory_and_swap() -> dict[str, float]:
+    """Prefer /host/proc/meminfo when mounted so host RAM & swap are exact."""
+    meminfo = Path("/host/proc/meminfo")
+    if meminfo.exists():
+        try:
+            vals: dict[str, int] = {}
+            for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ":" not in line:
+                    continue
+                k, rest = line.split(":", 1)
+                parts = rest.strip().split()
+                if parts:
+                    vals[k] = int(parts[0])  # kB
+            if "MemTotal" in vals and "MemAvailable" in vals:
+                total_kb = vals["MemTotal"]
+                avail_kb = vals["MemAvailable"]
+                used_kb = max(0, total_kb - avail_kb)
+                swap_total_kb = vals.get("SwapTotal", 0)
+                swap_free_kb = vals.get("SwapFree", 0)
+                swap_used_kb = max(0, swap_total_kb - swap_free_kb)
+                return {
+                    "used_gb": round(used_kb / (1024 * 1024), 2),
+                    "total_gb": round(total_kb / (1024 * 1024), 2),
+                    "available_gb": round(avail_kb / (1024 * 1024), 2),
+                    "percent": round((used_kb / max(1, total_kb)) * 100.0, 1),
+                    "swap_used_gb": round(swap_used_kb / (1024 * 1024), 2),
+                    "swap_total_gb": round(swap_total_kb / (1024 * 1024), 2),
+                    "swap_percent": round((swap_used_kb / max(1, swap_total_kb)) * 100.0, 1) if swap_total_kb > 0 else 0.0,
+                }
+        except (OSError, ValueError):
+            pass
+
+    mem = psutil.virtual_memory()
+    swap = psutil.swap_memory()
+    return {
+        "used_gb": round(mem.used / (1024**3), 2),
+        "total_gb": round(mem.total / (1024**3), 2),
+        "available_gb": round(mem.available / (1024**3), 2),
+        "percent": round(mem.percent, 1),
+        "swap_used_gb": round(swap.used / (1024**3), 2),
+        "swap_total_gb": round(swap.total / (1024**3), 2),
+        "swap_percent": round(swap.percent, 1),
+    }
+
+
+def _read_amd_igpu_sysfs() -> dict[str, Any]:
+    """Read AMD iGPU sysfs metrics when running on Linux."""
+    drm_root = Path("/sys/class/drm")
+    if drm_root.exists():
+        for card_dir in sorted(drm_root.glob("card*/device")):
+            busy = _read_int_file(card_dir / "gpu_busy_percent")
+            vram_used = _read_int_file(card_dir / "mem_info_vram_used") or 0
+            vram_total = _read_int_file(card_dir / "mem_info_vram_total") or 0
+            temp_c: float | None = None
+            for hwmon_temp in card_dir.glob("hwmon/hwmon*/temp1_input"):
+                raw = _read_int_file(hwmon_temp)
+                if raw is not None:
+                    temp_c = round(raw / 1000.0, 1)
+                    break
+            if busy is not None or temp_c is not None or vram_total > 0:
+                return {
+                    "load_percent": float(busy or 0.0),
+                    "vram_used_mb": round(vram_used / (1024 * 1024)),
+                    "vram_total_mb": round(vram_total / (1024 * 1024)),
+                    "temp_c": temp_c,
+                }
+
+    # Fallback: scan /sys/class/hwmon for amdgpu
+    hwmon_root = Path("/sys/class/hwmon")
+    if hwmon_root.exists():
+        for hw in sorted(hwmon_root.glob("hwmon*")):
+            try:
+                name = (hw / "name").read_text(encoding="utf-8").strip().lower()
+                if name == "amdgpu":
+                    raw = _read_int_file(hw / "temp1_input")
+                    if raw is not None:
+                        return {"load_percent": 0.0, "vram_used_mb": 0, "vram_total_mb": 0, "temp_c": round(raw / 1000.0, 1)}
+            except OSError:
+                continue
     return {"load_percent": 0.0, "vram_used_mb": 0, "vram_total_mb": 0, "temp_c": None}
 
 
@@ -101,39 +182,79 @@ def _read_linux_cpu_temp() -> float | None:
     try:
         temps = psutil.sensors_temperatures()
     except (AttributeError, NotImplementedError, OSError):
-        return None
-    if not temps:
-        return None
-    for preferred in ("k10temp", "zenpower", "coretemp", "acpitz"):
-        entries = temps.get(preferred)
-        if entries:
-            return round(entries[0].current, 1)
-    for entries in temps.values():
-        if entries:
-            return round(entries[0].current, 1)
+        temps = {}
+    if temps:
+        for preferred in ("k10temp", "zenpower", "coretemp", "acpitz"):
+            entries = temps.get(preferred)
+            if entries:
+                return round(entries[0].current, 1)
+        for entries in temps.values():
+            if entries:
+                return round(entries[0].current, 1)
+
+    hwmon_root = Path("/sys/class/hwmon")
+    if hwmon_root.exists():
+        for preferred in ("k10temp", "zenpower", "coretemp", "acpitz"):
+            for hw in sorted(hwmon_root.glob("hwmon*")):
+                try:
+                    name = (hw / "name").read_text(encoding="utf-8").strip().lower()
+                    if name == preferred:
+                        raw = _read_int_file(hw / "temp1_input")
+                        if raw is not None:
+                            return round(raw / 1000.0, 1)
+                except OSError:
+                    continue
     return None
+
+
+def _read_host_net_bytes() -> tuple[int, int]:
+    """Read aggregate physical + tailscale host network bytes from /host/proc/net/dev."""
+    net_dev = Path("/host/proc/1/net/dev")
+    if not net_dev.exists():
+        net_dev = Path("/host/proc/net/dev")
+    if net_dev.exists():
+        try:
+            rx_total = 0
+            tx_total = 0
+            for line in net_dev.read_text(encoding="utf-8", errors="ignore").splitlines()[2:]:
+                if ":" not in line:
+                    continue
+                iface, rest = line.split(":", 1)
+                iface = iface.strip()
+                if iface == "lo" or iface.startswith(("veth", "br-", "docker")):
+                    continue
+                cols = rest.split()
+                if len(cols) >= 9:
+                    rx_total += int(cols[0])
+                    tx_total += int(cols[8])
+            if rx_total > 0 or tx_total > 0:
+                return rx_total, tx_total
+        except (OSError, ValueError):
+            pass
+    counters = psutil.net_io_counters()
+    return counters.bytes_recv, counters.bytes_sent
 
 
 def _compute_net_rates() -> tuple[float, float, float, float]:
     """Return (rx_kbps, tx_kbps, total_rx_gb, total_tx_gb)."""
     global _prev_net
-    counters = psutil.net_io_counters()
+    bytes_recv, bytes_sent = _read_host_net_bytes()
     now = time.monotonic()
     with _net_lock:
         if _prev_net is None:
-            _prev_net = (now, counters.bytes_recv, counters.bytes_sent)
+            _prev_net = (now, bytes_recv, bytes_sent)
             rx_kbps, tx_kbps = 0.0, 0.0
         else:
             prev_t, prev_rx, prev_tx = _prev_net
             dt = max(now - prev_t, 0.2)
-            rx_kbps = round(max(0, counters.bytes_recv - prev_rx) / dt / 1024.0, 1)
-            tx_kbps = round(max(0, counters.bytes_sent - prev_tx) / dt / 1024.0, 1)
-            _prev_net = (now, counters.bytes_recv, counters.bytes_sent)
+            rx_kbps = round(max(0, bytes_recv - prev_rx) / dt / 1024.0, 1)
+            tx_kbps = round(max(0, bytes_sent - prev_tx) / dt / 1024.0, 1)
+            _prev_net = (now, bytes_recv, bytes_sent)
     return (
         rx_kbps,
         tx_kbps,
-        round(counters.bytes_recv / (1024**3), 2),
-        round(counters.bytes_sent / (1024**3), 2),
+        round(bytes_recv / (1024**3), 2),
+        round(bytes_sent / (1024**3), 2),
     )
 
 
@@ -141,53 +262,53 @@ def _demo_snapshot() -> dict[str, Any]:
     t = time.monotonic() - _demo_start
     wave = math.sin(t * 0.45)
     wave2 = math.cos(t * 0.28)
-    cpu_base = 22.0 + 7.5 * wave + random.uniform(-1.4, 1.4)
+    cpu_base = 18.0 + 6.5 * wave + random.uniform(-1.2, 1.2)
     per_thread = [
-        round(max(3.0, min(95.0, cpu_base + 11.0 * math.sin(t * 0.7 + idx * 0.9) + random.uniform(-2.0, 2.0))), 1)
+        round(max(2.0, min(95.0, cpu_base + 8.0 * math.sin(t * 0.7 + idx * 0.9) + random.uniform(-1.5, 1.5))), 1)
         for idx in range(12)
     ]
     cpu_total = round(sum(per_thread) / len(per_thread), 1)
-    cpu_freq_ghz = round(4.32 + 0.38 * max(0.0, wave) + random.uniform(-0.04, 0.05), 2)
-    cpu_temp = round(48.5 + 4.8 * wave + random.uniform(-0.4, 0.5), 1)
-    cpu_power_w = round(16.5 + (cpu_total / 100.0) * 28.0 + random.uniform(-0.6, 0.6), 1)
+    cpu_freq_ghz = round(2.7 + 0.4 * max(0.0, wave) + random.uniform(-0.04, 0.05), 2)
+    cpu_temp = round(36.5 + 3.2 * wave + random.uniform(-0.4, 0.5), 1)
+    cpu_power_w = round(8.5 + (cpu_total / 100.0) * 14.0 + random.uniform(-0.4, 0.4), 1)
 
     ram_total_gb = 16.0
-    ram_used_gb = round(7.42 + 0.32 * wave2 + random.uniform(-0.05, 0.05), 2)
+    ram_used_gb = round(3.1 + 0.2 * wave2 + random.uniform(-0.05, 0.05), 2)
     ram_percent = round((ram_used_gb / ram_total_gb) * 100.0, 1)
 
-    ssd_total_gb = 256.0
-    ssd_used_gb = 118.4
+    ssd_total_gb = 468.0
+    ssd_used_gb = 22.0
     ssd_percent = round((ssd_used_gb / ssd_total_gb) * 100.0, 1)
 
-    gpu_load = round(max(4.0, 18.0 + 9.0 * wave2 + random.uniform(-1.5, 1.5)), 1)
-    gpu_vram_total_mb = 2048
-    gpu_vram_used_mb = round(680 + 90 * wave2)
-    gpu_temp = round(44.0 + 3.2 * wave2, 1)
+    gpu_load = round(max(2.0, 12.0 + 6.0 * wave2 + random.uniform(-1.0, 1.0)), 1)
+    gpu_vram_total_mb = 512
+    gpu_vram_used_mb = round(160 + 20 * wave2)
+    gpu_temp = round(31.0 + 2.2 * wave2, 1)
 
-    net_rx = round(max(12.0, 145.0 + 68.0 * math.sin(t * 0.6) + random.uniform(-10.0, 10.0)), 1)
-    net_tx = round(max(8.0, 62.0 + 28.0 * math.cos(t * 0.5) + random.uniform(-6.0, 6.0)), 1)
-    uptime_seconds = 14 * 86400 + 7 * 3600 + int(t)
+    net_rx = round(max(12.0, 85.0 + 38.0 * math.sin(t * 0.6) + random.uniform(-6.0, 6.0)), 1)
+    net_tx = round(max(8.0, 42.0 + 18.0 * math.cos(t * 0.5) + random.uniform(-4.0, 4.0)), 1)
+    uptime_seconds = 2 * 86400 + 4 * 3600 + int(t)
 
     return {
         "timestamp": utc_now_iso(),
         "mode": "demo",
         "server_name": get_settings().server_name,
-        "os": "Ubuntu 24.04.1 LTS (Preview)",
-        "kernel": "6.8.0-49-generic",
+        "os": "Ubuntu 26.04.1 LTS (Preview)",
+        "kernel": "7.0.0-30-generic",
         "uptime_seconds": uptime_seconds,
         "cpu": {
             "model": "AMD Ryzen 5 7640HS",
-            "arch": "Zen 4 (4 nm)",
+            "arch": "Zen 2 (7 nm)",
             "cores": 6,
             "threads": 12,
             "usage_percent": cpu_total,
             "per_thread": per_thread,
             "freq_ghz": cpu_freq_ghz,
-            "base_ghz": 4.3,
-            "boost_ghz": 5.0,
+            "base_ghz": 2.7,
+            "boost_ghz": 3.7,
             "temp_c": cpu_temp,
             "power_w": cpu_power_w,
-            "tdp_range": "35–54 W",
+            "tdp_range": "10–25 W",
             "load_avg": [round(cpu_total / 25.0, 2), round(cpu_total / 27.0, 2), round(cpu_total / 30.0, 2)],
         },
         "memory": {
@@ -195,6 +316,9 @@ def _demo_snapshot() -> dict[str, Any]:
             "total_gb": ram_total_gb,
             "available_gb": round(ram_total_gb - ram_used_gb, 2),
             "percent": ram_percent,
+            "swap_used_gb": 0.19,
+            "swap_total_gb": 11.04,
+            "swap_percent": 1.7,
         },
         "storage": {
             "mount": "/",
@@ -205,9 +329,9 @@ def _demo_snapshot() -> dict[str, Any]:
             "warning": ssd_percent >= 75.0,
         },
         "igpu": {
-            "model": "AMD Radeon 760M",
-            "arch": "RDNA 3 · 8 CU",
-            "max_ghz": 2.6,
+            "model": "AMD Radeon Graphics",
+            "arch": "Vega · 5 CU",
+            "max_ghz": 1.4,
             "load_percent": gpu_load,
             "vram_used_mb": gpu_vram_used_mb,
             "vram_total_mb": gpu_vram_total_mb,
@@ -216,8 +340,8 @@ def _demo_snapshot() -> dict[str, Any]:
         "network": {
             "rx_kbps": net_rx,
             "tx_kbps": net_tx,
-            "total_rx_gb": 48.24,
-            "total_tx_gb": 19.87,
+            "total_rx_gb": 18.24,
+            "total_tx_gb": 7.87,
         },
     }
 
@@ -227,46 +351,39 @@ def _live_snapshot() -> dict[str, Any]:
     cpu_total = round(sum(per_thread) / len(per_thread), 1) if per_thread else round(psutil.cpu_percent(), 1)
     freq = psutil.cpu_freq()
     freq_ghz = round(freq.current / 1000.0, 2) if freq and freq.current else 0.0
-    mem = psutil.virtual_memory()
+    mem_info = _read_host_memory_and_swap()
     disk = psutil.disk_usage("/")
     rx_kbps, tx_kbps, total_rx_gb, total_tx_gb = _compute_net_rates()
     igpu = _read_amd_igpu_sysfs()
-    cpu_temp = _read_linux_cpu_temp()
-    uptime_seconds = max(0, int(time.time() - psutil.boot_time()))
-    try:
-        load_avg = [round(x, 2) for x in psutil.getloadavg()]
-    except (AttributeError, OSError):
-        load_avg = [0.0, 0.0, 0.0]
-
+    load1, load5, load15 = psutil.getloadavg() if hasattr(psutil, "getloadavg") else (0.0, 0.0, 0.0)
     ssd_percent = round(disk.percent, 1)
+    cpu_model = _read_linux_cpu_model()
+    cores_phys = psutil.cpu_count(logical=False) or psutil.cpu_count(logical=True) or len(per_thread)
+    threads_log = psutil.cpu_count(logical=True) or len(per_thread)
+
     return {
         "timestamp": utc_now_iso(),
         "mode": "live",
         "server_name": get_settings().server_name,
-        "os": f"{platform.system()} {platform.release()}",
-        "kernel": platform.version()[:48],
-        "uptime_seconds": uptime_seconds,
+        "os": _read_host_os_pretty(),
+        "kernel": platform.release(),
+        "uptime_seconds": _read_host_uptime_seconds(),
         "cpu": {
-            "model": _read_linux_cpu_model(),
+            "model": cpu_model,
             "arch": platform.machine() or "x86_64",
-            "cores": psutil.cpu_count(logical=False) or 1,
-            "threads": psutil.cpu_count(logical=True) or 1,
+            "cores": cores_phys,
+            "threads": threads_log,
             "usage_percent": cpu_total,
             "per_thread": per_thread,
             "freq_ghz": freq_ghz,
-            "base_ghz": 4.3,
-            "boost_ghz": 5.0,
-            "temp_c": cpu_temp,
-            "power_w": None,
-            "tdp_range": "35–54 W",
-            "load_avg": load_avg,
+            "base_ghz": round((freq.min / 1000.0), 2) if freq and freq.min else 0.0,
+            "boost_ghz": round((freq.max / 1000.0), 2) if freq and freq.max else 0.0,
+            "temp_c": _read_linux_cpu_temp(),
+            "power_w": 0.0,
+            "tdp_range": "Host CPU",
+            "load_avg": [round(load1, 2), round(load5, 2), round(load15, 2)],
         },
-        "memory": {
-            "used_gb": round(mem.used / (1024**3), 2),
-            "total_gb": round(mem.total / (1024**3), 2),
-            "available_gb": round(mem.available / (1024**3), 2),
-            "percent": round(mem.percent, 1),
-        },
+        "memory": mem_info,
         "storage": {
             "mount": "/",
             "used_gb": round(disk.used / (1024**3), 2),
@@ -276,7 +393,9 @@ def _live_snapshot() -> dict[str, Any]:
             "warning": ssd_percent >= 75.0,
         },
         "igpu": {
-            "model": "GPU Integrata" if (igpu["vram_total_mb"] or igpu["load_percent"] or Path("/dev/dri/renderD128").exists()) else "GPU N/D",
+            "model": "AMD Radeon Graphics" if "amd" in cpu_model.lower() else (
+                "GPU Integrata" if (igpu["vram_total_mb"] or igpu["load_percent"] or Path("/dev/dri/renderD128").exists()) else "GPU N/D"
+            ),
             "arch": platform.machine() or "x86_64",
             "max_ghz": 0.0,
             "load_percent": igpu["load_percent"],
@@ -333,7 +452,7 @@ def _collect_and_maybe_persist(force: bool = False, persist_interval_s: float = 
 
 
 def _collector_loop() -> None:
-    while not _collector_stop.wait(2.5):
+    while not _collector_stop.wait(5.0):
         try:
             _collect_and_maybe_persist(force=True, persist_interval_s=20.0)
         except Exception:
@@ -383,7 +502,7 @@ def get_hardware_specs() -> dict[str, Any]:
     else:
         snap = get_system_snapshot()
         specs = [
-            {"component": "Hostname", "spec": platform.node() or snap["server_name"]},
+            {"component": "Hostname", "spec": _read_host_hostname() or snap["server_name"]},
             {"component": "Nome Nodo", "spec": snap["server_name"]},
             {"component": "Sistema Operativo", "spec": snap["os"]},
             {"component": "Kernel", "spec": snap["kernel"]},
@@ -391,6 +510,7 @@ def get_hardware_specs() -> dict[str, Any]:
             {"component": "Core / Thread", "spec": f"{snap['cpu']['cores']} core / {snap['cpu']['threads']} thread"},
             {"component": "Frequenza CPU", "spec": f"{snap['cpu']['freq_ghz']} GHz" if snap["cpu"]["freq_ghz"] else "N/D"},
             {"component": "RAM Totale", "spec": f"{snap['memory']['total_gb']} GB"},
+            {"component": "Swap", "spec": f"{snap['memory'].get('swap_used_gb', 0)} / {snap['memory'].get('swap_total_gb', 0)} GB"},
             {"component": "Storage (/)", "spec": f"{snap['storage']['used_gb']} / {snap['storage']['total_gb']} GB ({snap['storage']['free_gb']} GB liberi)"},
             {"component": "GPU", "spec": snap["igpu"]["model"]},
         ]
@@ -398,12 +518,11 @@ def get_hardware_specs() -> dict[str, Any]:
         "specs": specs,
         "intended_uses": [
             "Home server operativo 24/7",
-            "Bot Telegram",
-            "Hosting di siti web e API",
-            "Docker e Coolify",
-            "Automazioni e script Python",
-            "Database e backup",
-            "Esecuzione di piccoli modelli AI locali",
+            "Gocker deploy & container orchestration",
+            "OpenCode AI & Orchestration Manager",
+            "Streaming stack (AIOStreams, Jackett, Torrentio)",
+            "Automazioni, bot e sperimentazione Python",
+            "Monitoraggio & backup automatici",
         ],
         "checklist": store.list_checklist(),
     }

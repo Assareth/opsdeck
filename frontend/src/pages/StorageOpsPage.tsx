@@ -375,7 +375,7 @@ export function StorageOpsPage({
       <section className="glass-panel rounded-[22px] p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight">
-            Quick Links (Coolify, Siti Web, API)
+            Accesso Rapido (Web UI, Servizi, API)
           </h2>
           <button
             type="button"
@@ -539,7 +539,9 @@ export function StorageOpsPage({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-2xl glass-inner text-zinc-100 focus:outline-none"
               >
-                <option value="Coolify" className="bg-zinc-900">Coolify</option>
+                <option value="Infrastruttura" className="bg-zinc-900">Infrastruttura</option>
+                <option value="Intelligenza artificiale" className="bg-zinc-900">Intelligenza artificiale</option>
+                <option value="Streaming" className="bg-zinc-900">Streaming</option>
                 <option value="Siti Web" className="bg-zinc-900">Siti Web</option>
                 <option value="API" className="bg-zinc-900">API</option>
                 <option value="Database" className="bg-zinc-900">Database</option>

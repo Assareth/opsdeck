@@ -142,3 +142,58 @@
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.32); }
+
+:where(a:any-link, button, input, select):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.responsive-table-wrap {
+  container-type: inline-size;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.tablist-scroll {
+  display: flex;
+  overflow-x: auto;
+  gap: 0.375rem;
+  scrollbar-width: none;
+}
+.tablist-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@container (width < 680px) {
+  .responsive-services-table,
+  .responsive-services-table thead,
+  .responsive-services-table tbody,
+  .responsive-services-table tr,
+  .responsive-services-table th,
+  .responsive-services-table td {
+    display: block;
+  }
+  .responsive-services-table thead {
+    display: none;
+  }
+  .responsive-services-table tbody tr {
+    margin-bottom: 0.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 1rem;
+    background: rgba(255, 255, 255, 0.03);
+    padding: 0.75rem;
+  }
+  .responsive-services-table td {
+    padding: 0.35rem 0;
+    border: 0;
+  }
+  .responsive-services-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: #a1a1aa;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 0.35rem;
+  }
+}

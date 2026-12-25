@@ -36,7 +36,7 @@ export function CommandPalette({
       { id: "nav-terminal", label: "Apri Terminale SSH multi-tab", hint: "Shell", run: () => onNavigate("terminal") },
       { id: "nav-files", label: "Apri File Manager", hint: "File", run: () => onNavigate("files") },
       { id: "nav-processes", label: "Vai a: Processi & Servizi Systemd", hint: "OS", run: () => onNavigate("processes") },
-      { id: "nav-coolify", label: "Vai a: Coolify & Progetti", hint: "Deploy", run: () => onNavigate("coolify") },
+      { id: "nav-coolify", label: "Vai a: Deploy & Gocker", hint: "Deploy", run: () => onNavigate("gocker") },
       { id: "nav-docker", label: "Vai a: Container Docker", hint: "Docker", run: () => onNavigate("docker") },
       { id: "nav-workloads", label: "Vai a: Bot Telegram & Script", hint: "Automazioni", run: () => onNavigate("workloads") },
       { id: "nav-ai", label: "Vai a: AI Locale (Ollama)", hint: "16 GB RAM", run: () => onNavigate("ai") },

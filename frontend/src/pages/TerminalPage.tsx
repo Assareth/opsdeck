@@ -78,6 +78,16 @@ function TerminalPane({
     termRef.current = term;
     fitRef.current = fitAddon;
 
+    if (document.fonts && document.fonts.ready) {
+      void document.fonts.ready.then(() => {
+        if (disposed) return;
+        safeFit(fitAddon, el);
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+        }
+      });
+    }
+
     const disp = term.onData((data) => {
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
     });
@@ -147,8 +157,15 @@ function TerminalPane({
 
   useEffect(() => {
     if (active) {
-      safeFit(fitRef.current, containerRef.current);
-      termRef.current?.focus();
+      window.requestAnimationFrame(() => {
+        safeFit(fitRef.current, containerRef.current);
+        const term = termRef.current;
+        const ws = wsRef.current;
+        if (term && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+        }
+        term?.focus();
+      });
       quickCmdRef.current = (cmd: string) => {
         if (cmd === "__CLEAR__") {
           termRef.current?.clear();
@@ -164,9 +181,10 @@ function TerminalPane({
 
   return (
     <div
-      ref={containerRef}
-      className={`h-[340px] sm:h-[440px] lg:h-[500px] w-full p-3 bg-[#07090f] ${active ? "block" : "hidden"}`}
-    />
+      className={`h-[420px] sm:h-[520px] lg:h-[calc(100vh-290px)] min-h-[420px] max-h-[760px] w-full p-3 bg-[#07090f] ${active ? "block" : "hidden"}`}
+    >
+      <div ref={containerRef} className="h-full w-full overflow-hidden" />
+    </div>
   );
 }
 

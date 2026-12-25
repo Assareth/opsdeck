@@ -5,14 +5,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import type { DockerContainer } from "../types";
 
 const CRITICAL_CONTAINERS = new Set([
-  "coolify",
-  "coolify-proxy",
-  "coolify-db",
-  "coolify-redis",
-  "coolify-realtime",
   "mi9-dashboard",
-  "postgres-main",
-  "redis-cache",
 ]);
 
 export function DockerPage({
@@ -133,11 +126,7 @@ export function DockerPage({
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-semibold">{c.name}</span>
-                              {c.coolify_managed && (
-                                <span className="px-2 py-0.5 rounded-full glass-inner text-xs text-zinc-400">
-                                  Coolify
-                                </span>
-                              )}
+
                             </div>
                             <div className="text-xs text-zinc-400 font-mono truncate max-w-xs mt-0.5">
                               {c.image}

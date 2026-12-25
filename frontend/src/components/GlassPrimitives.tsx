@@ -1,4 +1,6 @@
 import React from "react";
+import { CheckCircle2, AlertOctagon, MinusCircle, AlertTriangle, FlaskConical } from "lucide-react";
+import type { ServiceHealthState } from "../types";
 
 export function StatusPill({ status }: { status: string }) {
   const norm = status.toLowerCase();
@@ -40,6 +42,35 @@ export function StatusPill({ status }: { status: string }) {
         style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
       />
       {label}
+    </span>
+  );
+}
+
+const HEALTH_META: Record<
+  ServiceHealthState,
+  { color: string; label: string; Icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }> }
+> = {
+  healthy: { color: "#34d399", label: "Attivo", Icon: CheckCircle2 },
+  error: { color: "#f87171", label: "Errore", Icon: AlertOctagon },
+  inactive: { color: "#94a3b8", label: "Inattivo", Icon: MinusCircle },
+  degraded: { color: "#fbbf24", label: "Degradato", Icon: AlertTriangle },
+  experiment: { color: "#38bdf8", label: "Esperimento", Icon: FlaskConical },
+};
+
+export function HealthBadge({ state, label }: { state: ServiceHealthState; label?: string }) {
+  const meta = HEALTH_META[state] ?? HEALTH_META.inactive;
+  const Icon = meta.Icon;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap"
+      style={{
+        background: `${meta.color}1e`,
+        borderColor: `${meta.color}4d`,
+        color: "#f4f4f5",
+      }}
+    >
+      <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: meta.color }} aria-hidden="true" />
+      <span>{label || meta.label}</span>
     </span>
   );
 }
@@ -90,7 +121,7 @@ export function MiniSparkline({
   const area = `${line} L${w},${h} L0,${h} Z`;
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-9 overflow-visible">
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-9 overflow-visible" aria-hidden="true">
       <defs>
         <linearGradient id={`sp-${id}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity={0.34} />

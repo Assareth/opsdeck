@@ -1,13 +1,12 @@
 import React, { useState } from "react";
 import {
   LayoutGrid,
+  Layers,
   Rocket,
   Box,
-  Bot,
   Terminal,
   FolderOpen,
   Activity,
-  Sparkles,
   Database,
   ShieldCheck,
   Cpu,
@@ -27,29 +26,28 @@ const NAV_GROUPS: {
   items: { id: TabId; label: string; short: string; icon: React.ComponentType<{ className?: string }> }[];
 }[] = [
   {
-    group: "Sistema",
+    group: "Controllo",
     items: [
       { id: "overview", label: "Panoramica", short: "Home", icon: LayoutGrid },
+      { id: "services", label: "Centro Servizi", short: "Servizi", icon: Layers },
+      { id: "gocker", label: "Deploy & Gocker", short: "Gocker", icon: Rocket },
+      { id: "docker", label: "Docker", short: "Docker", icon: Box },
+    ],
+  },
+  {
+    group: "Sistema",
+    items: [
+      { id: "processes", label: "Processi & Servizi", short: "Proc", icon: Activity },
       { id: "terminal", label: "Terminale SSH", short: "SSH", icon: Terminal },
       { id: "files", label: "File Manager", short: "File", icon: FolderOpen },
-      { id: "processes", label: "Processi & Servizi", short: "Proc", icon: Activity },
-    ],
-  },
-  {
-    group: "Deploy & AI",
-    items: [
-      { id: "coolify", label: "Coolify & Progetti", short: "Coolify", icon: Rocket },
-      { id: "docker", label: "Docker", short: "Docker", icon: Box },
-      { id: "workloads", label: "Bot & Script", short: "Bot", icon: Bot },
-      { id: "ai", label: "AI Locale", short: "AI", icon: Sparkles },
-    ],
-  },
-  {
-    group: "Operazioni",
-    items: [
-      { id: "ops", label: "Database & Backup", short: "Backup", icon: Database },
-      { id: "security", label: "Sicurezza & Agenti", short: "Sicurezza", icon: ShieldCheck },
       { id: "hardware", label: "Hardware", short: "HW", icon: Cpu },
+    ],
+  },
+  {
+    group: "Gestione",
+    items: [
+      { id: "ops", label: "Storage & Backup", short: "Backup", icon: Database },
+      { id: "security", label: "Sicurezza & Agenti", short: "Sicurezza", icon: ShieldCheck },
     ],
   },
 ];
@@ -62,6 +60,7 @@ export function Layout({
   session,
   uptimeSeconds,
   alertCount,
+  activeServicesCount,
   cpuModel,
   ramTotalGb,
   onOpenAlerts,
@@ -74,6 +73,7 @@ export function Layout({
   session: AuthSession;
   uptimeSeconds: number;
   alertCount: number;
+  activeServicesCount?: number;
   cpuModel?: string;
   ramTotalGb?: number;
   onOpenAlerts: () => void;
@@ -125,6 +125,7 @@ export function Layout({
           <button
             type="button"
             aria-label="Apri menu navigazione"
+            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((v) => !v)}
             className="glass-pill p-2 rounded-full text-zinc-300"
           >
@@ -138,11 +139,13 @@ export function Layout({
         <div
           className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      {/* Floating Sidebar (permanent on lg+, slide-over drawer on mobile/tablet) */}
+      {/* Floating Sidebar */}
       <aside
+        aria-label="Menu laterale"
         className={`${
           mobileMenuOpen ? "fixed inset-y-3 left-3 w-72 flex z-40" : "hidden"
         } lg:flex lg:static lg:w-64 lg:shrink-0 lg:m-3.5 rounded-[24px] glass-sidebar flex-col justify-between p-4 lg:sticky lg:top-3.5 lg:h-[calc(100vh-1.75rem)] z-20 overflow-y-auto`}
@@ -183,13 +186,13 @@ export function Layout({
             </button>
           </div>
 
-          <div className="space-y-4">
+          <nav aria-label="Principale" className="space-y-4">
             {NAV_GROUPS.map((grp) => (
               <div key={grp.group} className="space-y-1">
                 <div className="px-3 text-[11px] font-medium text-zinc-500 uppercase tracking-wider">
                   {grp.group}
                 </div>
-                <nav className="space-y-0.5">
+                <div className="space-y-0.5">
                   {grp.items.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -213,14 +216,21 @@ export function Layout({
                           <Icon className={`w-4 h-4 ${active ? "text-sky-400" : "text-zinc-400"}`} />
                           <span>{item.label}</span>
                         </span>
-                        {active && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
+                        <span className="inline-flex items-center gap-1.5">
+                          {item.id === "services" && typeof activeServicesCount === "number" && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">
+                              {activeServicesCount}
+                            </span>
+                          )}
+                          {active && <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />}
+                        </span>
                       </button>
                     );
                   })}
-                </nav>
+                </div>
               </div>
             ))}
-          </div>
+          </nav>
         </div>
 
         <div className="space-y-2.5 pt-4 border-t border-white/10 mt-4">
@@ -253,7 +263,10 @@ export function Layout({
       </aside>
 
       {/* Mobile / Tablet Nav Strip */}
-      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto whitespace-nowrap px-4 py-2">
+      <nav
+        aria-label="Navigazione rapida mobile"
+        className="lg:hidden flex items-center gap-1.5 overflow-x-auto whitespace-nowrap px-4 py-2"
+      >
         {ALL_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -261,6 +274,7 @@ export function Layout({
             <button
               key={item.id}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => onSelectTab(item.id)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border ${
                 active ? "glass-nav-active text-white" : "glass-pill text-zinc-400"
@@ -271,7 +285,7 @@ export function Layout({
             </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -303,35 +317,44 @@ export function Layout({
               type="button"
               data-testid="alerts-btn"
               onClick={onOpenAlerts}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-zinc-200"
+              aria-label={`Notifiche: ${alertCount} alert`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill ${
+                alertCount > 0 ? "text-rose-200 border-rose-400/30" : "text-zinc-300"
+              }`}
             >
-              <Bell className={`w-3.5 h-3.5 ${alertCount > 0 ? "text-amber-300" : "text-zinc-400"}`} />
-              <span className="font-mono tabular-nums">{alertCount}</span>
+              <Bell className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Alert</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full font-mono text-[11px] ${
+                  alertCount > 0 ? "bg-rose-500/25 text-rose-200" : "bg-white/10 text-zinc-400"
+                }`}
+              >
+                {alertCount}
+              </span>
             </button>
+
+            <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-inner text-zinc-300 font-mono tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-zinc-400" />
+              <span>{formatUptime(uptimeSeconds)}</span>
+            </div>
 
             <button
               type="button"
-              data-testid="cmd-palette-btn"
+              data-testid="cmd-trigger"
               onClick={onOpenCmd}
-              className="hidden sm:inline-flex items-center gap-3 px-3.5 py-1.5 rounded-full glass-pill text-zinc-400"
+              aria-label="Ricerca rapida comandi (Ctrl+K)"
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full glass-pill text-zinc-300"
             >
-              <span className="inline-flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5" />
-                <span>Cerca o azione...</span>
-              </span>
-              <kbd className="px-1.5 py-0.5 rounded-full glass-inner font-mono text-xs text-zinc-200">
-                ⌘K
+              <Search className="w-3.5 h-3.5" />
+              <span>Cerca</span>
+              <kbd className="px-1.5 py-0.2 rounded bg-white/10 font-mono text-[10px] text-zinc-400">
+                Ctrl+K
               </kbd>
             </button>
-
-            <div className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-inner">
-              <Clock className="w-3.5 h-3.5 text-zinc-400" />
-              <span className="font-mono tabular-nums">{formatUptime(uptimeSeconds)}</span>
-            </div>
           </div>
         </div>
 
-        <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-6xl w-full mx-auto space-y-5">
+        <main id="main-content" className="flex-1 p-3 sm:p-4 lg:p-5 space-y-5 min-w-0">
           {children}
         </main>
       </div>

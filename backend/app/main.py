@@ -20,7 +20,9 @@ from app.routers import (
     alerts,
     auth,
     coolify,
+    discovery,
     docker,
+    gocker,
     files,
     ops,
     platform,
@@ -189,6 +191,8 @@ app.include_router(auth.router)
 app.include_router(system.router)
 app.include_router(docker.router)
 app.include_router(coolify.router)
+app.include_router(gocker.router)
+app.include_router(discovery.router)
 app.include_router(projects.router)
 app.include_router(workloads.router)
 app.include_router(ai.router)

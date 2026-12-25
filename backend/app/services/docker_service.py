@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import threading
+import time
 from typing import Any
 
 import docker
@@ -14,6 +15,8 @@ from app.security import PROTECTED_CONTAINERS, redact_secrets
 from app.services.system_monitor import is_demo_mode
 
 _mock_lock = threading.RLock()
+_CONTAINERS_CACHE_TTL_S = 15.0
+_containers_cache: dict[tuple[bool, bool], tuple[float, dict[str, Any]]] = {}
 _MOCK_CONTAINERS: list[dict[str, Any]] = [
     {
         "id": "c01a77f901a1",
@@ -122,7 +125,7 @@ def _get_docker_client() -> docker.DockerClient | None:
     if is_demo_mode():
         return None
     try:
-        client = docker.from_env(timeout=2)
+        client = docker.from_env(timeout=6)
         client.ping()
         return client
     except Exception:
@@ -185,6 +188,13 @@ def _safe_image_tag(container: Any, attrs: dict[str, Any]) -> str:
 
 
 def list_containers(include_stats: bool = True) -> dict[str, Any]:
+    cache_key = (include_stats, True)
+    now = time.monotonic()
+    if not is_demo_mode():
+        with _mock_lock:
+            cached = _containers_cache.get(cache_key)
+            if cached and (now - cached[0]) < _CONTAINERS_CACHE_TTL_S:
+                return dict(cached[1])
     client = _get_docker_client()
     if client is None:
         if not is_demo_mode():
@@ -197,11 +207,11 @@ def list_containers(include_stats: bool = True) -> dict[str, Any]:
         raw_list = client.containers.list(all=True)
         stats_map: dict[str, tuple[float | None, float | None]] = {}
         if include_stats and raw_list:
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=6) as pool:
                 futures = {c.short_id: pool.submit(_read_container_stats, c) for c in raw_list}
                 for cid, fut in futures.items():
                     try:
-                        stats_map[cid] = fut.result(timeout=2.5)
+                        stats_map[cid] = fut.result(timeout=6.0)
                     except Exception:
                         stats_map[cid] = (None, None)
 
@@ -230,7 +240,10 @@ def list_containers(include_stats: bool = True) -> dict[str, Any]:
                 }
             )
         containers.sort(key=lambda x: (x["status"] != "running", x["name"]))
-        return {"mode": "live", "error": None, "containers": containers}
+        res = {"mode": "live", "error": None, "containers": containers}
+        with _mock_lock:
+            _containers_cache[cache_key] = (time.monotonic(), res)
+        return dict(res)
     except DockerException as exc:
         return {"mode": "error", "error": str(exc), "containers": []}
     finally:

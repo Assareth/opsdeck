@@ -56,6 +56,6 @@ async def telemetry_ws(websocket: WebSocket) -> None:
         while True:
             snapshot = await asyncio.to_thread(system_monitor.get_system_snapshot)
             await websocket.send_json(snapshot)
-            await asyncio.sleep(2.5)
-    except WebSocketDisconnect:
+            await asyncio.sleep(3.0)
+    except (WebSocketDisconnect, RuntimeError, Exception):
         return

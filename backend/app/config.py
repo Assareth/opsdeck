@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     ollama_url: str = "http://host.docker.internal:11434"
     coolify_url: str = "http://host.docker.internal:8000"
     coolify_api_token: str = ""
+    gocker_url: str = "http://host.docker.internal:8000"
+    gocker_api_token: str = ""
+    gocker_public_url: str = ""
 
     agent_api_key: str = "changeme-agent-key"
     projects_dir: str = "/srv/projects"
@@ -59,7 +62,7 @@ class Settings(BaseSettings):
     dashboard_port: int = 8088
     max_upload_mb: int = 50
     enable_bootstrap_agent_key: bool = True
-    allowed_systemd_units: str = "mi9-*.service,ollama.service"
+    allowed_systemd_units: str = "opencode-server.service,opencode-orchestrator.service,phase7-shadow.service,amazon-discovery-monitor.service,gocker.service,mi9-*.service"
 
     model_config = SettingsConfigDict(
         env_file=_resolve_env_file(),

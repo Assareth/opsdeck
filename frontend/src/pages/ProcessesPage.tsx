@@ -20,6 +20,7 @@ export function ProcessesPage({
   const [killTarget, setKillTarget] = useState<OsProcess | null>(null);
   const [unitConfirm, setUnitConfirm] = useState<{
     unit: string;
+    scope: "system" | "user";
     action: "stop" | "restart";
   } | null>(null);
 
@@ -80,9 +81,9 @@ export function ProcessesPage({
     await loadProcesses(search);
   }
 
-  async function controlUnit(unit: string, action: "start" | "stop" | "restart", stepUpToken?: string) {
+  async function controlUnit(unit: string, action: "start" | "stop" | "restart", stepUpToken?: string, scope: "system" | "user" = "system") {
     try {
-      await apiFetch(`/api/services/systemd/${encodeURIComponent(unit)}/${action}`, {
+      await apiFetch(`/api/services/systemd/${encodeURIComponent(unit)}/${action}?scope=${scope}`, {
         method: "POST",
         stepUpToken,
       });
@@ -95,11 +96,11 @@ export function ProcessesPage({
     }
   }
 
-  async function openUnitLogs(unit: string) {
+  async function openUnitLogs(unit: string, scope: "system" | "user" = "system") {
     const fetchLogs = async () => {
       try {
         const data = await apiFetch<{ lines: string[] }>(
-          `/api/services/systemd/${encodeURIComponent(unit)}/logs`
+          `/api/services/systemd/${encodeURIComponent(unit)}/logs?scope=${scope}`
         );
         onOpenDrawer(`journalctl: ${unit}`, data.lines, () => void fetchLogs());
       } catch (err) {
@@ -236,7 +237,7 @@ export function ProcessesPage({
                       const isActive = s.active === "active";
                       return (
                         <tr key={s.unit} className="hover:bg-white/[0.03]">
-                          <td className="py-3 px-5 font-mono font-medium">{s.unit}</td>
+                          <td className="py-3 px-5 font-mono font-medium"><div className="flex items-center gap-2"><span>{s.unit}</span><span className="px-1.5 py-0.5 rounded text-[10px] bg-white/10 text-zinc-300">{s.scope || "system"}</span></div></td>
                           <td className="py-3 px-4">
                             <StatusPill status={isActive ? "running" : "stopped"} />
                           </td>
@@ -246,7 +247,7 @@ export function ProcessesPage({
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => setUnitConfirm({ unit: s.unit, action: "restart" })}
+                                  onClick={() => setUnitConfirm({ unit: s.unit, scope: s.scope || "system", action: "restart" })}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill"
                                 >
                                   <RotateCw className="w-3 h-3" />
@@ -254,7 +255,7 @@ export function ProcessesPage({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setUnitConfirm({ unit: s.unit, action: "stop" })}
+                                  onClick={() => setUnitConfirm({ unit: s.unit, scope: s.scope || "system", action: "stop" })}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill"
                                 >
                                   <Square className="w-3 h-3" />
@@ -264,7 +265,7 @@ export function ProcessesPage({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => void controlUnit(s.unit, "start")}
+                                onClick={() => void controlUnit(s.unit, "start", undefined, s.scope || "system")}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill"
                               >
                                 <Play className="w-3 h-3" />
@@ -273,7 +274,7 @@ export function ProcessesPage({
                             )}
                             <button
                               type="button"
-                              onClick={() => void openUnitLogs(s.unit)}
+                              onClick={() => void openUnitLogs(s.unit, s.scope || "system")}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill"
                             >
                               <Terminal className="w-3 h-3" />
@@ -313,7 +314,7 @@ export function ProcessesPage({
         stepUpResource={unitConfirm?.unit || "*"}
         onCancel={() => setUnitConfirm(null)}
         onConfirm={(tok) =>
-          unitConfirm ? controlUnit(unitConfirm.unit, unitConfirm.action, tok) : undefined
+          unitConfirm ? controlUnit(unitConfirm.unit, unitConfirm.action, tok, unitConfirm.scope) : undefined
         }
       />
     </div>

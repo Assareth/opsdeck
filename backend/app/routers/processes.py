@@ -1,6 +1,6 @@
 """Host OS processes & systemd service management routes with step-up confirmation."""
 
-from typing import Any
+from typing import Any, Literal
 
 import psutil
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -19,12 +19,12 @@ class SignalRequest(BaseModel):
 
 
 @router.get("/api/processes")
-def get_processes(
+async def get_processes(
     limit: int = Query(default=80, ge=10, le=300),
     search: str = Query(default=""),
     _: str = Depends(get_current_user),
 ) -> dict[str, Any]:
-    return {"processes": processes_service.list_processes(limit=limit, search=search)}
+    return {"processes": await processes_service.list_host_processes(limit=limit, search=search)}
 
 
 @router.post(
@@ -69,17 +69,17 @@ async def control_systemd(
     unit: str,
     action: str,
     request: Request,
+    scope: Literal["system", "user"] = Query(default="system"),
     x_mi9_stepup: str | None = Header(default=None, alias="X-MI9-StepUp-Token"),
     user: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     if action in {"stop", "restart"}:
-        # Enforce server-side step-up authorization for service stop/restart
         checker = require_step_up("systemd_control", lambda r: r.path_params.get("unit", "*"))
         checker(request, x_mi9_stepup, user, get_settings())
     try:
-        res = await processes_service.control_systemd_service(unit, action)
+        res = await processes_service.control_systemd_service(unit, action, scope=scope)
         db.record_audit(
-            user, "admin", f"systemd_{action}", unit, "ok", request.client.host if request.client else ""
+            user, "admin", f"systemd_{action}", f"{scope}:{unit}", "ok", request.client.host if request.client else ""
         )
         return res
     except PermissionError as exc:
@@ -96,10 +96,11 @@ async def control_systemd(
 async def systemd_logs(
     unit: str,
     lines: int = Query(default=80, ge=10, le=500),
+    scope: Literal["system", "user"] = Query(default="system"),
     _: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     try:
-        return await processes_service.get_systemd_logs(unit, lines=lines)
+        return await processes_service.get_systemd_logs(unit, lines=lines, scope=scope)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:

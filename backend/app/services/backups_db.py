@@ -68,58 +68,70 @@ def _sqlite_latency_ms() -> float:
 def _database_statuses(containers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     demo = is_demo_mode()
     by_name = {c["name"]: c for c in containers}
-    pg = by_name.get("postgres-main")
-    rd = by_name.get("redis-cache")
+    pg = by_name.get("postgres-main") or next((c for c in containers if "postgres" in c["name"].lower()), None)
+    rd = by_name.get("redis-cache") or next((c for c in containers if "redis" in c["name"].lower()), None)
+
+    db_size_mb = round(db.db_path.stat().st_size / (1024 * 1024), 2) if db.db_path.exists() else 0.1
+    sqlite_entry = {
+        "name": "SQLite (OpsDeck Control)",
+        "container": db.db_path.name,
+        "status": "online",
+        "port": None,
+        "latency_ms": _sqlite_latency_ms(),
+        "size_label": f"{db_size_mb} MB",
+        "purpose": "Stato piattaforma, progetti, token e audit log",
+    }
 
     if demo:
         pg_status = "online" if (pg and pg["status"] == "running") else "stopped"
         rd_status = "online" if (rd and rd["status"] == "running") else "stopped"
-        pg_latency = 2.4 if pg_status == "online" else None
-        rd_latency = 0.6 if rd_status == "online" else None
-    else:
-        pg_latency = _tcp_probe_ms("127.0.0.1", 5432) or _tcp_probe_ms("host.docker.internal", 5432)
-        rd_latency = _tcp_probe_ms("127.0.0.1", 6379) or _tcp_probe_ms("host.docker.internal", 6379)
-        pg_status = (
-            "online"
-            if (pg_latency is not None or (pg and pg["status"] == "running"))
-            else ("stopped" if pg else "not_installed")
-        )
-        rd_status = (
-            "online"
-            if (rd_latency is not None or (rd and rd["status"] == "running"))
-            else ("stopped" if rd else "not_installed")
-        )
+        return [
+            {
+                "name": "PostgreSQL 16",
+                "container": "postgres-main",
+                "status": pg_status,
+                "port": 5432,
+                "latency_ms": 2.4 if pg_status == "online" else None,
+                "size_label": pg.get("state_text", "-") if pg else "1.42 GB",
+                "purpose": "Database principale applicazioni",
+            },
+            {
+                "name": "Redis Cache",
+                "container": "redis-cache",
+                "status": rd_status,
+                "port": 6379,
+                "latency_ms": 0.6 if rd_status == "online" else None,
+                "size_label": rd.get("state_text", "-") if rd else "44.8 MB",
+                "purpose": "Coda job, sessioni e cache API",
+            },
+            sqlite_entry,
+        ]
 
-    db_size_mb = round(db.db_path.stat().st_size / (1024 * 1024), 2) if db.db_path.exists() else 0.1
-    return [
-        {
-            "name": "PostgreSQL 16",
-            "container": "postgres-main",
-            "status": pg_status,
+    entries: list[dict[str, Any]] = []
+    if pg is not None:
+        pg_latency = _tcp_probe_ms("127.0.0.1", 5432) or _tcp_probe_ms("host.docker.internal", 5432)
+        entries.append({
+            "name": "PostgreSQL",
+            "container": pg["name"],
+            "status": "online" if (pg_latency is not None or pg["status"] == "running") else "stopped",
             "port": 5432,
             "latency_ms": pg_latency,
-            "size_label": pg.get("state_text", "-") if pg else ("n/d" if not demo else "1.42 GB"),
-            "purpose": "Database principale app Coolify e API",
-        },
-        {
+            "size_label": pg.get("state_text", "-"),
+            "purpose": "Database PostgreSQL container",
+        })
+    if rd is not None:
+        rd_latency = _tcp_probe_ms("127.0.0.1", 6379) or _tcp_probe_ms("host.docker.internal", 6379)
+        entries.append({
             "name": "Redis Cache",
-            "container": "redis-cache",
-            "status": rd_status,
+            "container": rd["name"],
+            "status": "online" if (rd_latency is not None or rd["status"] == "running") else "stopped",
             "port": 6379,
             "latency_ms": rd_latency,
-            "size_label": rd.get("state_text", "-") if rd else ("n/d" if not demo else "44.8 MB"),
-            "purpose": "Coda job, sessioni e cache API",
-        },
-        {
-            "name": "SQLite (MI9 Control)",
-            "container": db.db_path.name,
-            "status": "online",
-            "port": None,
-            "latency_ms": _sqlite_latency_ms(),
-            "size_label": f"{db_size_mb} MB",
-            "purpose": "Stato piattaforma, progetti, token e audit log",
-        },
-    ]
+            "size_label": rd.get("state_text", "-"),
+            "purpose": "Cache Redis container",
+        })
+    entries.append(sqlite_entry)
+    return entries
 
 
 def _ssd_breakdown(used_gb: float, total_gb: float) -> dict[str, Any]:
@@ -304,9 +316,13 @@ def run_backup(job_id: str) -> dict[str, Any]:
                 if is_demo_mode():
                     size_mb = round(max(4.0, size_mb + random.uniform(-0.4, 1.2)), 1)
                     message = "Archivio progetti simulato (Preview Mode)"
+                elif src_dir.exists():
+                    status = "success"
+                    size_mb = 0.0
+                    message = f"Cartella progetti vuota ({src_dir}): nessun file da archiviare"
                 else:
                     status = "failed"
-                    message = f"Cartella progetti vuota o inesistente: {src_dir}"
+                    message = f"Cartella progetti inesistente: {src_dir}"
         elif strategy == "postgres_docker":
             if is_demo_mode():
                 size_mb = round(max(10.0, size_mb + random.uniform(-0.8, 1.5)), 1)

@@ -1,8 +1,10 @@
 export type TabId =
   | "overview"
+  | "services"
   | "terminal"
   | "files"
   | "processes"
+  | "gocker"
   | "coolify"
   | "docker"
   | "workloads"
@@ -46,6 +48,9 @@ export interface SystemSnapshot {
     total_gb: number;
     available_gb: number;
     percent: number;
+    swap_used_gb?: number;
+    swap_total_gb?: number;
+    swap_percent?: number;
   };
   storage: {
     mount: string;
@@ -287,6 +292,7 @@ export interface OsProcess {
 
 export interface SystemdService {
   unit: string;
+  scope?: "system" | "user";
   active: string;
   sub: string;
   description: string;
@@ -333,4 +339,96 @@ export interface PlatformInfo {
   db_size_kb: number;
   snapshots_count: number;
   snapshots: { name: string; size_kb: number; created_at: string }[];
+}
+
+export type ServiceHealthState = "healthy" | "error" | "inactive" | "degraded" | "experiment";
+
+export interface DiscoveredService {
+  id: string;
+  name: string;
+  display_name: string;
+  source: "docker" | "systemd_user" | "systemd_system" | "process" | "project";
+  category: string;
+  state: ServiceHealthState;
+  state_label: string;
+  health_reason: string;
+  description: string;
+  cpu_percent: number;
+  mem_mb: number;
+  pid: number | null;
+  uptime_seconds: number | null;
+  last_activity: string | null;
+  ports: string[];
+  access_urls: string[];
+  manageable: boolean;
+  allowed_actions: ("start" | "stop" | "restart")[];
+  target: string;
+  scope: string;
+}
+
+export interface ScheduledTaskItem {
+  id: string;
+  name: string;
+  kind: string;
+  schedule: string;
+  next_run: string;
+  last_run: string;
+  state: ServiceHealthState;
+  state_label?: string;
+  target: string;
+  scope: string;
+}
+
+export interface ServiceAnomaly {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface TailscaleSummary {
+  running: boolean;
+  dns_name: string;
+  tailnet_ip: string;
+  routes: { url: string; target: string; port: number | null; funnel: boolean }[];
+}
+
+export interface ServiceInventoryResponse {
+  timestamp: string;
+  mode: "live" | "demo";
+  categories: { id: string; label: string }[];
+  summary: {
+    total: number;
+    healthy: number;
+    error: number;
+    inactive: number;
+    degraded: number;
+    experiment: number;
+  };
+  tailscale: TailscaleSummary;
+  scheduled_tasks: ScheduledTaskItem[];
+  anomalies: ServiceAnomaly[];
+  services: DiscoveredService[];
+}
+
+export interface GockerApp {
+  id: string;
+  name: string;
+  slug?: string;
+  status?: string;
+  driver?: string;
+  url?: string;
+  port?: number;
+}
+
+export interface GockerOverview {
+  mode: "live" | "demo";
+  connected: boolean;
+  endpoint: string;
+  public_url: string;
+  token_configured: boolean;
+  version?: string;
+  error?: string;
+  drivers: { name: string; available: boolean; engine: string; version: string }[];
+  apps: GockerApp[];
 }

@@ -1,4 +1,4 @@
-"""Host OS process inspection, protected signaling, and hardened systemd service control."""
+"""Host OS process inspection, protected signaling, and hardened systemd (system + user) control."""
 
 from __future__ import annotations
 
@@ -19,15 +19,25 @@ from app.services.system_monitor import is_demo_mode
 
 _UNIT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9@_.-]{0,120}\.(service|timer)$")
 _CRITICAL_NO_STOP_UNITS = frozenset(
-    {"ssh.service", "sshd.service", "docker.service", "containerd.service", "networking.service", "systemd-networkd.service", "ufw.service"}
+    {
+        "ssh.service",
+        "sshd.service",
+        "docker.service",
+        "containerd.service",
+        "tailscaled.service",
+        "networking.service",
+        "systemd-networkd.service",
+        "ufw.service",
+    }
 )
 
 _mock_lock = threading.Lock()
 _MOCK_SYSTEMD = [
-    {"unit": "docker.service", "active": "active", "sub": "running", "description": "Docker Application Container Engine"},
-    {"unit": "ollama.service", "active": "active", "sub": "running", "description": "Ollama Local AI Service"},
-    {"unit": "mi9-site-monitor.service", "active": "active", "sub": "running", "description": "MI9 HTTP/SSL Site Monitor"},
-    {"unit": "ssh.service", "active": "active", "sub": "running", "description": "OpenBSD Secure Shell server"},
+    {"unit": "docker.service", "scope": "system", "active": "active", "sub": "running", "description": "Docker Application Container Engine"},
+    {"unit": "tailscaled.service", "scope": "system", "active": "active", "sub": "running", "description": "Tailscale node agent"},
+    {"unit": "ssh.service", "scope": "system", "active": "active", "sub": "running", "description": "OpenBSD Secure Shell server"},
+    {"unit": "gocker.service", "scope": "user", "active": "active", "sub": "running", "description": "Gocker Application Deployment Panel"},
+    {"unit": "opencode-server.service", "scope": "user", "active": "active", "sub": "running", "description": "OpenCode v2 Headless Server"},
 ]
 
 
@@ -58,6 +68,56 @@ def list_processes(limit: int = 80, search: str = "") -> list[dict[str, Any]]:
             continue
     procs.sort(key=lambda x: (x["mem_mb"], x["cpu_percent"]), reverse=True)
     return procs[:limit]
+
+
+async def list_host_processes(limit: int = 80, search: str = "") -> list[dict[str, Any]]:
+    """List real host processes via SSH when configured, falling back to local psutil."""
+    if is_demo_mode() or ssh_service.resolve_ssh_connection_kwargs(None) is None:
+        return list_processes(limit=limit, search=search)
+
+    rc, out, _ = await ssh_service.exec_ssh_command(
+        "ps -eo pid,user,%cpu,rss,stat,etimes,comm,args --sort=-rss --no-headers",
+        timeout=8.0,
+    )
+    if rc != 0 or not out.strip():
+        return list_processes(limit=limit, search=search)
+
+    q = search.strip().lower()
+    procs: list[dict[str, Any]] = []
+    for line in out.splitlines():
+        parts = line.split(None, 7)
+        if len(parts) < 7:
+            continue
+        try:
+            pid = int(parts[0])
+            user = parts[1]
+            cpu_pct = float(parts[2])
+            rss_kb = int(parts[3])
+            stat = parts[4]
+            etimes = int(parts[5])
+            comm = parts[6]
+            args = parts[7] if len(parts) > 7 else comm
+        except ValueError:
+            continue
+        if args.startswith("[") and args.endswith("]"):
+            continue
+        if q and q not in comm.lower() and q not in args.lower() and q not in user.lower():
+            continue
+        procs.append(
+            {
+                "pid": pid,
+                "name": comm,
+                "user": user,
+                "status": stat,
+                "cpu_percent": round(cpu_pct, 1),
+                "mem_mb": round(rss_kb / 1024.0, 1),
+                "uptime_seconds": etimes,
+                "command": args[:160],
+            }
+        )
+        if len(procs) >= limit:
+            break
+    return procs
 
 
 def signal_process(pid: int, sig_name: str = "SIGTERM") -> dict[str, Any]:
@@ -107,41 +167,63 @@ async def _run_local_cmd(argv: list[str], timeout: float = 10.0) -> tuple[int, s
         return 124, "", f"Comando {argv[0]} scaduto dopo {timeout}s"
 
 
-async def list_systemd_services() -> dict[str, Any]:
-    if is_demo_mode():
-        with _mock_lock:
-            return {"mode": "demo", "available": True, "services": [dict(s) for s in _MOCK_SYSTEMD]}
-
-    cmd_argv = ["systemctl", "list-units", "--type=service", "--no-pager", "--no-legend", "--plain"]
-    if ssh_service.resolve_ssh_connection_kwargs(None) is not None:
-        rc, out, err = await ssh_service.exec_ssh_command(" ".join(cmd_argv))
-    elif platform.system().lower() == "linux":
-        rc, out, err = await _run_local_cmd(cmd_argv, timeout=8.0)
-    else:
-        return {"mode": "live", "available": False, "error": "Systemd non disponibile senza host SSH Linux", "services": []}
-
-    if rc != 0:
-        return {"mode": "live", "available": False, "error": err.strip() or f"systemctl exit {rc}", "services": []}
-
-    services = []
+def _parse_systemctl_lines(out: str, scope: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     for line in out.splitlines():
         parts = line.split(None, 4)
-        if len(parts) >= 4:
-            services.append(
+        if len(parts) >= 4 and parts[0].endswith((".service", ".timer")):
+            items.append(
                 {
                     "unit": parts[0],
+                    "scope": scope,
                     "active": parts[2],
                     "sub": parts[3],
                     "description": parts[4] if len(parts) > 4 else "",
                 }
             )
-    return {"mode": "live", "available": True, "services": services[:80]}
+    return items
 
 
-async def control_systemd_service(unit: str, action: str) -> dict[str, Any]:
+async def list_systemd_services() -> dict[str, Any]:
+    if is_demo_mode():
+        with _mock_lock:
+            return {"mode": "demo", "available": True, "services": [dict(s) for s in _MOCK_SYSTEMD]}
+
+    if ssh_service.resolve_ssh_connection_kwargs(None) is not None:
+        cmd = (
+            "echo '===USER==='; "
+            "systemctl --user list-units --type=service --all --no-pager --no-legend --plain 2>/dev/null || true; "
+            "echo '===SYSTEM==='; "
+            "systemctl list-units --type=service --all --no-pager --no-legend --plain 2>/dev/null || true"
+        )
+        rc, out, err = await ssh_service.exec_ssh_command(cmd, timeout=10.0)
+        if rc != 0:
+            return {"mode": "live", "available": False, "error": err.strip() or f"systemctl exit {rc}", "services": []}
+        user_part, _, sys_part = out.partition("===SYSTEM===")
+        user_part = user_part.replace("===USER===", "")
+        user_services = _parse_systemctl_lines(user_part, "user")
+        sys_services = _parse_systemctl_lines(sys_part, "system")
+        # Prioritize user services & key/failed system services
+        return {"mode": "live", "available": True, "services": (user_services + sys_services)[:120]}
+
+    if platform.system().lower() == "linux":
+        rc, out, err = await _run_local_cmd(
+            ["systemctl", "list-units", "--type=service", "--no-pager", "--no-legend", "--plain"],
+            timeout=8.0,
+        )
+        if rc != 0:
+            return {"mode": "live", "available": False, "error": err.strip() or f"systemctl exit {rc}", "services": []}
+        return {"mode": "live", "available": True, "services": _parse_systemctl_lines(out, "system")[:80]}
+
+    return {"mode": "live", "available": False, "error": "Systemd non disponibile senza host SSH Linux", "services": []}
+
+
+async def control_systemd_service(unit: str, action: str, scope: str = "system") -> dict[str, Any]:
     clean_unit = _validate_unit(unit)
     if action not in {"start", "stop", "restart"}:
         raise ValueError(f"Azione systemd non valida: {action}")
+    if scope not in {"system", "user"}:
+        raise ValueError(f"Scope systemd non valido: {scope}")
     _check_unit_control_allowed(clean_unit, action)
 
     if is_demo_mode():
@@ -154,42 +236,51 @@ async def control_systemd_service(unit: str, action: str) -> dict[str, Any]:
         raise KeyError(f"Servizio non trovato: {clean_unit}")
 
     if ssh_service.resolve_ssh_connection_kwargs(None) is not None:
-        cmd = f"sudo -n systemctl {action} -- {shlex.quote(clean_unit)}"
-        rc, _, err = await ssh_service.exec_ssh_command(cmd)
+        if scope == "user":
+            cmd = f"systemctl --user {action} -- {shlex.quote(clean_unit)}"
+        else:
+            cmd = f"sudo -n systemctl {action} -- {shlex.quote(clean_unit)}"
+        rc, _, err = await ssh_service.exec_ssh_command(cmd, timeout=15.0)
     elif platform.system().lower() == "linux":
-        rc, _, err = await _run_local_cmd(["systemctl", action, "--", clean_unit], timeout=15.0)
+        argv = ["systemctl", "--user", action, "--", clean_unit] if scope == "user" else ["systemctl", action, "--", clean_unit]
+        rc, _, err = await _run_local_cmd(argv, timeout=15.0)
     else:
         raise RuntimeError("Systemd non disponibile")
 
     if rc != 0:
         raise RuntimeError(err.strip() or f"systemctl {action} exit {rc}")
-    return {"ok": True, "mode": "live", "unit": clean_unit, "action": action}
+    return {"ok": True, "mode": "live", "unit": clean_unit, "scope": scope, "action": action}
 
 
-async def get_systemd_logs(unit: str, lines: int = 80) -> dict[str, Any]:
+async def get_systemd_logs(unit: str, lines: int = 80, scope: str = "system") -> dict[str, Any]:
     clean_unit = _validate_unit(unit)
+    if scope not in {"system", "user"}:
+        raise ValueError(f"Scope systemd non valido: {scope}")
     n_lines = max(1, min(500, int(lines)))
     if is_demo_mode():
         return {
             "unit": clean_unit,
+            "scope": scope,
             "mode": "demo",
             "lines": [
-                f"[INFO] systemd started {clean_unit}",
-                f"[OK] {clean_unit}: active (running) su MI9 Ubuntu",
+                f"[INFO] systemd ({scope}) started {clean_unit}",
+                f"[OK] {clean_unit}: active (running)",
             ],
         }
 
     if ssh_service.resolve_ssh_connection_kwargs(None) is not None:
-        cmd = f"journalctl --unit={shlex.quote(clean_unit)} -n {n_lines} --no-pager"
-        rc, out, err = await ssh_service.exec_ssh_command(cmd)
+        user_flag = "--user " if scope == "user" else ""
+        cmd = f"journalctl {user_flag}--unit={shlex.quote(clean_unit)} -n {n_lines} --no-pager"
+        rc, out, err = await ssh_service.exec_ssh_command(cmd, timeout=10.0)
     elif platform.system().lower() == "linux":
-        rc, out, err = await _run_local_cmd(
-            ["journalctl", f"--unit={clean_unit}", "-n", str(n_lines), "--no-pager"],
-            timeout=10.0,
-        )
+        argv = ["journalctl"]
+        if scope == "user":
+            argv.append("--user")
+        argv.extend([f"--unit={clean_unit}", "-n", str(n_lines), "--no-pager"])
+        rc, out, err = await _run_local_cmd(argv, timeout=10.0)
     else:
         raise RuntimeError("journalctl non disponibile")
 
     if rc != 0:
         raise RuntimeError(err.strip() or f"journalctl exit {rc}")
-    return {"unit": clean_unit, "mode": "live", "lines": [l for l in out.splitlines() if l.strip()]}
+    return {"unit": clean_unit, "scope": scope, "mode": "live", "lines": [l for l in out.splitlines() if l.strip()]}

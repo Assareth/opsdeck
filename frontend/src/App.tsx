@@ -6,6 +6,7 @@ import { CommandPalette, type CommandAction } from "./components/CommandPalette"
 import { LogDrawer } from "./components/LogDrawer";
 import { AlertsDrawer } from "./components/AlertsDrawer";
 import { OverviewPage } from "./pages/OverviewPage";
+import { ServicesCenterPage } from "./pages/ServicesCenterPage";
 import { CoolifyProjectsPage } from "./pages/CoolifyProjectsPage";
 import { DockerPage } from "./pages/DockerPage";
 import { WorkloadsPage } from "./pages/WorkloadsPage";
@@ -17,12 +18,12 @@ import { StorageOpsPage } from "./pages/StorageOpsPage";
 import { SecurityAgentsPage } from "./pages/SecurityAgentsPage";
 import { HardwarePage } from "./pages/HardwarePage";
 import type {
-  AiStatus,
   AlertItem,
   AuthSession,
-  CoolifyOverview,
   DockerContainer,
+  GockerOverview,
   OpsOverview,
+  ServiceInventoryResponse,
   SystemSnapshot,
   TabId,
   TelemetryPoint,
@@ -31,10 +32,11 @@ import type {
 
 const VALID_TABS: Set<TabId> = new Set([
   "overview",
+  "services",
   "terminal",
   "files",
   "processes",
-  "coolify",
+  "gocker",
   "docker",
   "workloads",
   "ai",
@@ -45,13 +47,14 @@ const VALID_TABS: Set<TabId> = new Set([
 
 function readTabFromHash(): TabId {
   if (typeof window === "undefined") return "overview";
-  const h = window.location.hash.replace(/^#\/?/, "").trim() as TabId;
-  return VALID_TABS.has(h) ? h : "overview";
+  const raw = window.location.hash.replace(/^#\/?/, "").trim();
+  const mapped = (raw === "coolify" ? "gocker" : raw) as TabId;
+  return VALID_TABS.has(mapped) ? mapped : "overview";
 }
 
 function AmbientBackdrop() {
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
       <div
         className="absolute -top-32 -left-24 w-[34rem] h-[34rem] rounded-full blur-3xl opacity-40"
         style={{
@@ -92,9 +95,10 @@ export function App() {
   const [containers, setContainers] = useState<DockerContainer[]>([]);
   const [workloads, setWorkloads] = useState<Workload[]>([]);
   const [ops, setOps] = useState<OpsOverview | null>(null);
-  const [coolify, setCoolify] = useState<CoolifyOverview | null>(null);
-  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [gocker, setGocker] = useState<GockerOverview | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [inventory, setInventory] = useState<ServiceInventoryResponse | null>(null);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
 
   const [drawer, setDrawer] = useState<{
     open: boolean;
@@ -123,10 +127,11 @@ export function App() {
   }, []);
 
   const setActiveTab = useCallback((tab: TabId) => {
-    setActiveTabState(tab);
-    if (tab === "terminal") setTerminalOpened(true);
-    if (typeof window !== "undefined" && window.location.hash !== `#/${tab}`) {
-      window.location.hash = `#/${tab}`;
+    const normalized = (tab === "coolify" ? "gocker" : tab) as TabId;
+    setActiveTabState(normalized);
+    if (normalized === "terminal") setTerminalOpened(true);
+    if (typeof window !== "undefined" && window.location.hash !== `#/${normalized}`) {
+      window.location.hash = `#/${normalized}`;
     }
   }, []);
 
@@ -158,29 +163,49 @@ export function App() {
       apiFetch<{ containers: DockerContainer[] }>("/api/docker/containers"),
       apiFetch<{ workloads: Workload[] }>("/api/workloads"),
       apiFetch<OpsOverview>("/api/ops/overview"),
-      apiFetch<CoolifyOverview>("/api/coolify/overview"),
-      apiFetch<AiStatus>("/api/ai/status"),
+      apiFetch<GockerOverview>("/api/gocker/overview"),
       apiFetch<{ alerts: AlertItem[] }>("/api/alerts"),
+      apiFetch<ServiceInventoryResponse>("/api/services/inventory"),
     ]);
 
-    const errors: string[] = [];
-    if (results[0].status === "fulfilled") setSnapshot(results[0].value);
-    else errors.push("telemetria");
+    if (results[0].status === "fulfilled") {
+      setSnapshot(results[0].value);
+    } else {
+      setLoadError("Impossibile caricare la telemetria del server.");
+    }
 
     if (results[1].status === "fulfilled") setHistory(results[1].value.points);
     if (results[2].status === "fulfilled") setContainers(results[2].value.containers);
     if (results[3].status === "fulfilled") setWorkloads(results[3].value.workloads);
     if (results[4].status === "fulfilled") setOps(results[4].value);
-    else errors.push("storage/backup");
+    if (results[5].status === "fulfilled") setGocker(results[5].value);
+    if (results[6].status === "fulfilled") setAlerts(results[6].value.alerts);
+    if (results[7].status === "fulfilled") setInventory(results[7].value);
+  }, []);
 
-    if (results[5].status === "fulfilled") setCoolify(results[5].value);
-    if (results[6].status === "fulfilled") setAiStatus(results[6].value);
-    if (results[7].status === "fulfilled") setAlerts(results[7].value.alerts);
-
-    if (errors.length > 0) {
-      setLoadError(`Alcune sezioni non hanno risposto (${errors.join(", ")}).`);
+  const loadInventory = useCallback(async (force = false) => {
+    setInventoryLoading(true);
+    try {
+      const data = await apiFetch<ServiceInventoryResponse>(
+        `/api/services/inventory${force ? "?refresh=true" : ""}`
+      );
+      setInventory(data);
+    } catch {
+      // ignore transient background refresh error
+    } finally {
+      setInventoryLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const iv = window.setInterval(() => {
+      if (!document.hidden) {
+        void loadInventory(false);
+      }
+    }, 30000);
+    return () => window.clearInterval(iv);
+  }, [session, loadInventory]);
 
   useEffect(() => {
     if (!session) return;
@@ -189,18 +214,28 @@ export function App() {
     let ws: WebSocket | null = null;
     let retryTimer: number | null = null;
     let cancelled = false;
+    let connecting = false;
     let attempt = 0;
 
     const connectWs = async () => {
-      if (cancelled || document.hidden) return;
+      if (cancelled || document.hidden || connecting) return;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      connecting = true;
       try {
         const ticket = await requestWsTicket("telemetry");
-        if (cancelled || document.hidden) return;
-        ws = new WebSocket(buildWsUrl(`/ws/telemetry?ticket=${encodeURIComponent(ticket)}`));
-        ws.onopen = () => {
+        if (cancelled || document.hidden) {
+          connecting = false;
+          return;
+        }
+        const socket = new WebSocket(buildWsUrl(`/ws/telemetry?ticket=${encodeURIComponent(ticket)}`));
+        ws = socket;
+        socket.onopen = () => {
+          connecting = false;
           attempt = 0;
         };
-        ws.onmessage = (ev) => {
+        socket.onmessage = (ev) => {
           try {
             const snap = JSON.parse(ev.data) as SystemSnapshot;
             setSnapshot(snap);
@@ -223,7 +258,9 @@ export function App() {
             // ignore malformed frame
           }
         };
-        ws.onclose = (ev) => {
+        socket.onclose = (ev) => {
+          connecting = false;
+          if (ws === socket) ws = null;
           if (cancelled) return;
           if (ev.code === 1008) {
             setSession(null);
@@ -231,17 +268,19 @@ export function App() {
           }
           if (!document.hidden) {
             attempt = Math.min(attempt + 1, 4);
-            const delay = Math.min(30000, 4000 * 2 ** (attempt - 1));
+            const delay = Math.min(30000, 5000 * 2 ** (attempt - 1));
             retryTimer = window.setTimeout(() => void connectWs(), delay);
           }
         };
-        ws.onerror = () => {
-          ws?.close();
+        socket.onerror = () => {
+          connecting = false;
+          socket.close();
         };
       } catch {
+        connecting = false;
         if (!cancelled && !document.hidden) {
           attempt = Math.min(attempt + 1, 4);
-          const delay = Math.min(30000, 4000 * 2 ** (attempt - 1));
+          const delay = Math.min(30000, 5000 * 2 ** (attempt - 1));
           retryTimer = window.setTimeout(() => void connectWs(), delay);
         }
       }
@@ -268,6 +307,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onVisibility);
       if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
+      ws = null;
     };
   }, [session, loadInitialData]);
 
@@ -519,7 +559,7 @@ export function App() {
     setSession(null);
   }
 
-  const firstBackupId = ops?.backups[0]?.id || "bkp-postgres";
+  const firstBackupId = ops?.backups[0]?.id || "bkp-coolify";
 
   const extraCmdActions = useMemo<CommandAction[]>(
     () => [
@@ -579,6 +619,7 @@ export function App() {
           session={session}
           uptimeSeconds={snapshot?.uptime_seconds || 0}
           alertCount={alerts.length}
+          activeServicesCount={inventory?.summary.healthy}
           cpuModel={snapshot?.cpu.model}
           ramTotalGb={snapshot?.memory.total_gb}
           onOpenAlerts={() => setAlertsOpen(true)}
@@ -598,16 +639,26 @@ export function App() {
             </div>
           )}
 
+          {activeTab === "services" && (
+            <ServicesCenterPage
+              inventory={inventory}
+              loading={inventoryLoading}
+              onRefresh={loadInventory}
+              onToast={showToast}
+              onOpenDrawer={openDrawerWithRefresh}
+            />
+          )}
           {activeTab === "overview" && (
             <OverviewPage
               snapshot={snapshot}
               history={history}
               containers={containers}
-              workloads={workloads}
               ops={ops}
-              coolify={coolify}
-              aiStatus={aiStatus}
+              gocker={gocker}
+              inventory={inventory}
+              alerts={alerts}
               onNavigate={setActiveTab}
+              onOpenAlerts={() => setAlertsOpen(true)}
               onRunQuickBackup={() => void handleRunBackup(firstBackupId)}
             />
           )}
@@ -620,7 +671,7 @@ export function App() {
           {activeTab === "processes" && (
             <ProcessesPage onToast={showToast} onOpenDrawer={openDrawerWithRefresh} />
           )}
-          {activeTab === "coolify" && (
+          {activeTab === "gocker" && (
             <CoolifyProjectsPage onToast={showToast} onOpenDrawer={openDrawerWithRefresh} />
           )}
           {activeTab === "docker" && (
