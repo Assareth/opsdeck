@@ -1,0 +1,154 @@
+OpsDeck Source-Available Personal License 1.0
+
+DRAFT FOR LEGAL REVIEW — NOT LEGAL ADVICE. This document is a working draft
+prepared for review by qualified legal counsel before publication. Do not
+publish or rely on it until approved.
+
+Copyright (c) 2026 OpsDeck Authors / ersi_zyka (the "Licensor").
+All rights reserved.
+
+1. DEFINITIONS
+
+"Software" means the OpsDeck source code, object code, documentation and
+associated files made available by the Licensor under this License, excluding
+Third-Party Components (as defined in Section 7).
+
+"Personal Non-Commercial Use" means use of the Software by one individual for
+personal, domestic, educational or hobby purposes, without any direct or
+indirect commercial purpose, and without generating revenue, business
+advantage, or use in connection with any trade, business, profession, company,
+public or private organization, or paid service.
+
+"Commercial Use" means any use of the Software that is not Personal
+Non-Commercial Use, including without limitation: use by or for a company,
+organization, government body, educational institution acting for a commercial
+purpose, or other entity; internal business use; development, testing, hosting,
+operation or integration of commercial products or services; consulting or
+services delivery; managed hosting; software-as-a-service (SaaS); resale,
+rental, sublicensing, distribution for consideration; or incorporation into a
+commercial offering.
+
+"Commercial License" means a separate written license agreement between you
+and the Licensor permitting Commercial Use, including any applicable patent
+rights if expressly stated therein.
+
+2. COPYRIGHT LICENSE FOR PERSONAL NON-COMMERCIAL USE
+
+Subject to your compliance with this License, the Licensor grants you a
+personal, non-exclusive, non-transferable, non-sublicensable, limited and
+revocable license to:
+(a) run, install and use the Software for Personal Non-Commercial Use;
+(b) study the source code and modify the Software for Personal Non-Commercial
+Use; and
+(c) store a copy of the Software and your personal modifications on devices
+controlled by you.
+
+You may not use the Software for Commercial Use without a Commercial License.
+Any Commercial Use without a valid Commercial License is outside the scope of
+this License and is prohibited.
+
+The rights granted in this Section 2 are only copyright permissions and do not
+include any license or authorization under any patent rights (see Section 3).
+
+3. PATENT RIGHTS EXPRESSLY RESERVED
+
+No patent license is granted under this License, whether express, implied,
+statutory, by exhaustion, estoppel, course of dealing or otherwise. The
+Licensor reserves all rights, title and interest in and to all patents, patent
+applications, inventions, patentable subject matter and other intellectual
+property rights, worldwide, relating to the Software or to any part, feature,
+combination, use, modification or derivative thereof. You may not make, have
+made, use, sell, offer for sale, import or otherwise exploit any patent claims
+owned or controlled by the Licensor without a separate written Commercial
+License expressly granting such rights. No statement in this License, the
+Software documentation or the Licensor's communications shall be interpreted
+as a patent license.
+
+If you initiate or participate in any patent infringement action or proceeding
+against the Licensor or any contributor alleging that the Software or any
+contribution infringes a patent, your license under Section 2 terminates
+immediately.
+
+4. RESTRICTIONS AND CONDITIONS
+
+You may not, and may not permit others to:
+(a) use the Software for Commercial Use or on behalf of any commercial entity
+without a Commercial License;
+(b) sell, resell, rent, lease, lend, sublicense, distribute for a fee, or
+otherwise commercially exploit the Software or derivatives;
+(c) offer the Software or any derivative as a hosted, managed, software-as-a-
+service, platform-as-a-service or similar service;
+(d) remove or alter copyright, trademark, license or attribution notices;
+(e) use the Licensor's name, trademarks or logos without prior written consent.
+
+Personal, non-commercial redistribution of unmodified copies of the Software
+is permitted only if all copyright and license notices are retained and the
+recipient receives this License. Redistribution of modified copies for any
+purpose other than Personal Non-Commercial Use requires prior written consent
+of the Licensor.
+
+5. CONTRIBUTIONS
+
+By submitting a contribution to the Licensor (for example via pull request,
+patch, issue attachment or other electronic communication), you grant the
+Licensor a perpetual, worldwide, non-exclusive, royalty-free, irrevocable,
+sublicensable and transferable license, under all copyright and patent rights
+you own or control in the contribution, to reproduce, modify, prepare
+derivative works of, distribute, publicly display, publicly perform, make
+available, sublicense and otherwise use the contribution in connection with
+the Software and any commercial or non-commercial offering, and to relicense
+the contribution under this License and/or separate Commercial Licenses.
+Contributions are also subject to CLA.md. You represent that you have the
+right to grant this license.
+
+6. TERMINATION
+
+This License terminates automatically and immediately if you breach any term.
+Upon termination you must stop all use and delete all copies in your
+possession or control. Sections 3, 5, 6, 7, 8 and 9 survive termination.
+
+7. THIRD-PARTY COMPONENTS
+
+Third-Party Components included with or used by the Software remain under
+their respective licenses (including, without limitation, MIT, BSD, ISC,
+Apache-2.0, EPL-2.0, MPL-2.0, PSF-2.0 and CC-BY-4.0 components). This License
+does not relicense, limit or expand the rights granted by those licenses.
+You must comply with the applicable Third-Party Component licenses and
+retain their notices; see THIRD_PARTY_NOTICES.md. In the event of conflict
+between this License and a Third-Party Component license with respect to that
+component, the Third-Party Component license governs that component.
+
+8. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WITHOUT LIMITATION WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY OR UNINTERRUPTED
+OPERATION. THE LICENSOR DOES NOT WARRANT THAT THE SOFTWARE IS ERROR-FREE OR
+SUITABLE FOR ANY PARTICULAR PURPOSE.
+
+9. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE
+LICENSOR OR CONTRIBUTORS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL,
+CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR LOSS OF PROFITS, REVENUE,
+DATA, GOODWILL OR BUSINESS OPPORTUNITY, ARISING OUT OF OR RELATED TO THIS
+LICENSE OR THE SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+THE LICENSOR'S TOTAL AGGREGATE LIABILITY SHALL NOT EXCEED THE AMOUNT PAID BY
+YOU FOR THE SOFTWARE (WHICH IS ZERO FOR PERSONAL NON-COMMERCIAL USE) OR EUR
+100, WHICHEVER IS GREATER.
+
+10. COMMERCIAL LICENSING AND MISCELLANEOUS
+
+Commercial Use requires a separate Commercial License; see
+COMMERCIAL-LICENSE.md. This License does not grant any right to a Commercial
+License and does not create any partnership, employment, franchise or agency
+relationship. If any provision is held unenforceable, the remaining provisions
+remain in effect. This License is governed by the laws of [GIURISDIZIONE DA
+DEFINIRE], without regard to conflict-of-law rules; the courts of [FORO DA
+DEFINIRE] shall have exclusive jurisdiction, subject to mandatory law. This
+License constitutes the entire agreement regarding Personal Non-Commercial Use
+and may be amended only in writing by the Licensor. A waiver of any breach is
+not a waiver of any other breach. Failure to enforce any provision is not a
+waiver.
+
+SPDX-License-Identifier: LicenseRef-OpsDeck-Personal-1.0
