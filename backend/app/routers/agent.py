@@ -19,7 +19,7 @@ from app.auth import enforce_agent_slug_access, verify_agent_scope
 from app.config import get_settings
 from app.db import db
 from app.security import redact_secrets, stream_upload_to_tempfile
-from app.services import agent_deployer, alerts_service, docker_service, orchestrator
+from app.services import agent_deployer, alerts_service, docker_service
 from app.services.agent_registry import validate_slug
 from app.services.system_monitor import get_system_snapshot, is_demo_mode
 from app.store import store
@@ -326,7 +326,11 @@ async def project_logs(
 ) -> dict[str, Any]:
     enforce_agent_slug_access(caller, slug)
     try:
-        return await agent_deployer.get_project_logs(slug)
+        return await agent_deployer.get_project_logs(
+            slug, is_agent=caller["actor_type"] in {"agent_token", "agent_key"}
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except KeyError as exc:

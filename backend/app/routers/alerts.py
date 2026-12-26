@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, status
 
-from app.auth import COOKIE_NAME, get_current_user, verify_agent_scope
+from app.auth import COOKIE_NAME, verify_agent_scope
 from app.config import Settings, get_settings
 from app.db import db
 from app.security import agent_auth_rate_limiter, hash_agent_token

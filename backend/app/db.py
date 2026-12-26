@@ -361,19 +361,32 @@ class Database:
         ip: str = "",
         details: dict[str, Any] | None = None,
     ) -> None:
+        # Defense in depth: never persist raw secrets in audit logs even if a caller forgets to redact.
+        from app.security import redact_secrets
+
+        def _clean(value: Any) -> Any:
+            if isinstance(value, str):
+                return redact_secrets(value)[:1000]
+            if isinstance(value, dict):
+                return {str(k): _clean(v) for k, v in list(value.items())[:100]}
+            if isinstance(value, list):
+                return [_clean(v) for v in value[:100]]
+            return value
+
+        safe_details = _clean(details or {})
         with self.connect() as conn:
             conn.execute(
                 """INSERT INTO audit_logs (timestamp, actor, actor_type, action, resource, status, ip, details_json)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     utc_now_iso(),
-                    actor,
-                    actor_type,
-                    action,
-                    resource,
+                    redact_secrets(str(actor))[:200],
+                    redact_secrets(str(actor_type))[:80],
+                    redact_secrets(str(action))[:160],
+                    redact_secrets(str(resource))[:500],
                     status,
                     ip,
-                    json.dumps(details or {}, ensure_ascii=False),
+                    json.dumps(safe_details, ensure_ascii=False),
                 ),
             )
 

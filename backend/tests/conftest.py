@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+
+# Legacy bootstrap key is disabled by default in production; tests that exercise it opt in explicitly.
+os.environ.setdefault("ENABLE_BOOTSTRAP_AGENT_KEY", "true")
+
 from fastapi.testclient import TestClient
 
 

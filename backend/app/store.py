@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.db import db, utc_now_iso
+from app.db import db
 
 
 def _row_to_project(r: Any) -> dict[str, Any]:

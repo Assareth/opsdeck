@@ -1,0 +1,11 @@
+# Gitleaks configuration: allow known non-secret test fixtures under backend/tests
+title = "OpsDeck gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixtures that intentionally contain dummy secret-like values"
+paths = [
+  '''(^|/)backend/tests/.*''',
+]

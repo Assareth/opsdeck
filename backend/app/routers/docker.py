@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from app.auth import require_step_up, verify_agent_scope
 from app.config import get_settings
 from app.db import db
-from app.security import PROTECTED_CONTAINERS
 from app.services import docker_service
 
 router = APIRouter(prefix="/api/docker", tags=["docker"])

@@ -40,20 +40,56 @@ async def _fetch_via_ssh(token: str) -> dict[str, Any] | None:
     if ssh_service.resolve_ssh_connection_kwargs(None) is None:
         return None
     py = (
-        "import json, urllib.request; "
-        "h={'Accept':'application/json'}; "
-        f"tok={token!r}; "
-        "h['Authorization']='Bearer '+tok if tok else None; "
-        "hz=urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).read().decode().strip(); "
-        "apps=[]; drv=[]; "
-        "apps=json.loads(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/v1/apps', headers=h), timeout=3).read()).get('items',[]) if tok else []; "
-        "drv=json.loads(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/v1/drivers', headers=h), timeout=3).read()).get('items',[]) if tok else []; "
-        "print(json.dumps({'hz':hz,'apps':apps,'drivers':drv}))"
+        "import json, sys, urllib.request\n"
+        "token = sys.stdin.read().strip()\n"
+        "h = {'Accept': 'application/json'}\n"
+        "if token:\n"
+        "    h['Authorization'] = 'Bearer ' + token\n"
+        "def get(path):\n"
+        "    return json.loads(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000' + path, headers=h), timeout=3).read())\n"
+        "hz = urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).read().decode().strip()\n"
+        "apps = get('/api/v1/apps').get('items', []) if token else []\n"
+        "drv = get('/api/v1/drivers').get('items', []) if token else []\n"
+        "print(json.dumps({'hz': hz, 'apps': apps, 'drivers': drv}))\n"
     )
-    rc, out, _ = await ssh_service.exec_ssh_command(f"python3 -c {shlex.quote(py)}", timeout=6.0)
+    rc, out, _ = await ssh_service.exec_ssh_command(
+        f"python3 -c {shlex.quote(py)}", timeout=6.0, stdin_data=token
+    )
     if rc == 0 and out.strip().startswith("{"):
         return json.loads(out)
     return None
+
+
+async def _gocker_action_via_ssh(app_id: str, action: str, token: str) -> dict[str, Any]:
+    if ssh_service.resolve_ssh_connection_kwargs(None) is None:
+        raise RuntimeError("Gocker non raggiungibile via HTTP e profilo SSH non configurato")
+    py = (
+        "import json, sys, urllib.error, urllib.request\n"
+        "token = sys.stdin.read().strip()\n"
+        "app_id, action = sys.argv[1], sys.argv[2]\n"
+        "req = urllib.request.Request(\n"
+        "    f'http://127.0.0.1:8000/api/v1/apps/{app_id}/{action}',\n"
+        "    data=b'{}', method='POST',\n"
+        "    headers={'Authorization': 'Bearer ' + token, 'X-Gocker': '1', 'Content-Type': 'application/json'},\n"
+        ")\n"
+        "try:\n"
+        "    with urllib.request.urlopen(req, timeout=15) as r:\n"
+        "        print(json.dumps({'status': r.status, 'body': r.read().decode('utf-8', 'replace')[:200]}))\n"
+        "except urllib.error.HTTPError as e:\n"
+        "    print(json.dumps({'status': e.code, 'body': e.read().decode('utf-8', 'replace')[:200]}))\n"
+    )
+    rc, out, err = await ssh_service.exec_ssh_command(
+        f"python3 -c {shlex.quote(py)} {shlex.quote(app_id)} {shlex.quote(action)}",
+        timeout=18.0,
+        stdin_data=token,
+    )
+    if rc != 0 or not out.strip().startswith("{"):
+        raise RuntimeError(f"Gocker {action} via SSH fallito: {redact_secrets(err.strip()[:200])}")
+    data = json.loads(out)
+    if int(data.get("status") or 0) >= 400:
+        raise RuntimeError(f"Gocker {action} HTTP {data.get('status')}: {redact_secrets(str(data.get('body') or '')[:200])}")
+    invalidate_cache()
+    return {"ok": True, "app_id": app_id, "action": action}
 
 
 async def get_gocker_overview(force_refresh: bool = False) -> dict[str, Any]:
@@ -153,13 +189,18 @@ async def gocker_app_action(app_id: str, action: str) -> dict[str, Any]:
     token = settings.gocker_api_token.strip()
     if not token:
         raise RuntimeError("GOCKER_API_TOKEN non configurato")
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(
-            f"{base_url}/api/v1/apps/{app_id}/{action}",
-            headers={**_headers(token), "X-Gocker": "1"},
-            json={},
-        )
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Gocker {action} HTTP {resp.status_code}: {resp.text[:200]}")
-    invalidate_cache()
-    return {"ok": True, "app_id": app_id, "action": action}
+    if base_url:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    f"{base_url}/api/v1/apps/{app_id}/{action}",
+                    headers={**_headers(token), "X-Gocker": "1"},
+                    json={},
+                )
+        except httpx.HTTPError:
+            return await _gocker_action_via_ssh(app_id, action, token)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Gocker {action} HTTP {resp.status_code}: {redact_secrets(resp.text[:200])}")
+        invalidate_cache()
+        return {"ok": True, "app_id": app_id, "action": action}
+    return await _gocker_action_via_ssh(app_id, action, token)

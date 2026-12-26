@@ -6,8 +6,8 @@ import json
 import logging
 import os
 import platform
+import re
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
@@ -17,6 +17,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psutil
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -39,6 +40,30 @@ _RUNNING_PROCS: dict[str, subprocess.Popen[bytes]] = {}
 _CRASH_HISTORY: dict[str, deque[float]] = defaultdict(deque)
 _NEXT_RESTART_AT: dict[str, float] = {}
 _scheduler: AsyncIOScheduler | None = None
+
+
+def _runner_enabled() -> bool:
+    return bool(get_settings().opsdeck_runner_url.strip())
+
+
+def _runner_call(method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
+    cfg = get_settings()
+    url = cfg.opsdeck_runner_url.rstrip("/")
+    token = cfg.opsdeck_runner_token.strip()
+    if not url or not token:
+        raise RuntimeError("Runner isolato configurato ma OPSDECK_RUNNER_TOKEN mancante")
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.request(method, f"{url}{path}", headers={"X-Runner-Token": token}, json=payload)
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Errore connessione runner isolato: {redact_secrets(str(exc))}") from exc
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Runner isolato HTTP {resp.status_code}: {redact_secrets(resp.text[:200])}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise RuntimeError("Risposta runner isolato non valida") from exc
+    return data if isinstance(data, dict) else {}
 
 
 def _logs_dir() -> Path:
@@ -65,6 +90,14 @@ def _rotate_log_if_needed(lf: Path) -> None:
 
 def read_workload_log_tail(workload_id: str, tail: int = 120) -> list[str]:
     """Read only the last bytes from EOF to prevent OOM in 512m containers."""
+    if _runner_enabled():
+        try:
+            data = _runner_call("GET", f"/workloads/{workload_id}/logs", timeout=8.0)
+            lines = data.get("lines") if isinstance(data.get("lines"), list) else []
+            return [redact_secrets(str(line)) for line in lines[-tail:]]
+        except Exception as exc:
+            logger.warning("Runner logs fetch failed for %s: %s", workload_id, exc)
+            return []
     lf = workload_log_file(workload_id)
     if not lf.exists():
         return []
@@ -150,15 +183,26 @@ def _validate_runtime_argv(argv: list[str], cwd: Path) -> tuple[list[str], Path]
         raise ValueError("Comando vuoto")
     exe = argv[0]
     exe_path = Path(exe)
-    allowed_names = {"python", "python3", "python.exe", "python3.exe", "node", "node.exe", "npm", "npm.cmd"}
-    if exe_path.name.lower() not in allowed_names:
+    allowed_names = {
+        "python", "python3", "python.exe", "python3.exe",
+        "node", "node.exe", "npm", "npm.cmd", "npx", "npx.cmd",
+    }
+    exe_name = exe_path.name.lower()
+    if exe_name not in allowed_names and not re.match(r"^python3(\.\d+)?(\.exe)?$", exe_name):
         resolved_exe = exe_path.resolve()
         if not resolved_exe.is_relative_to(proj_root):
             raise PermissionError(f"Eseguibile non consentito: {exe}")
-    if len(argv) >= 2:
-        arg1 = Path(argv[1])
-        if arg1.is_absolute() and not arg1.resolve().is_relative_to(proj_root):
-            raise PermissionError(f"Argomento fuori da projects_dir: {arg1}")
+    for arg in argv[1:]:
+        candidates: list[str] = []
+        if arg.startswith("/"):
+            candidates.append(arg)
+        if "=" in arg:
+            value = arg.split("=", 1)[1]
+            if value.startswith("/"):
+                candidates.append(value)
+        for candidate in candidates:
+            if not Path(candidate).resolve().is_relative_to(proj_root):
+                raise PermissionError(f"Argomento fuori da projects_dir: {candidate}")
     return [str(a) for a in argv], resolved_cwd
 
 
@@ -217,6 +261,27 @@ def start_background_script(
     env = _build_sanitized_env(merged_env)
     env["HOME"] = str(run_cwd)
 
+    if _runner_enabled():
+        data = _runner_call(
+            "POST",
+            f"/workloads/{workload_id}/start",
+            payload={
+                "argv": cmd,
+                "cwd": str(run_cwd),
+                "env": env,
+                "resource_limits": resource_limits or {},
+            },
+            timeout=20.0,
+        )
+        with db.connect() as conn:
+            conn.execute(
+                """UPDATE workloads
+                   SET status = 'running', desired_state = 'running', pid = NULL, pid_create_time = NULL, last_run = ?
+                   WHERE id = ?""",
+                (utc_now_iso(), workload_id),
+            )
+        return int(data.get("pid") or 0)
+
     with _proc_lock:
         old = _RUNNING_PROCS.get(workload_id)
         if old and old.poll() is None:
@@ -262,6 +327,13 @@ def start_background_script(
 
 
 def is_workload_alive(workload_id: str) -> tuple[bool, int | None]:
+    if _runner_enabled():
+        try:
+            data = _runner_call("GET", f"/workloads/{workload_id}/status", timeout=6.0)
+            rc = data.get("rc")
+            return bool(data.get("alive")), (int(rc) if isinstance(rc, int) else None)
+        except Exception:
+            return False, None
     with _proc_lock:
         proc = _RUNNING_PROCS.get(workload_id)
     if proc is None:
@@ -297,6 +369,24 @@ def _terminate_proc_tree(proc: subprocess.Popen[bytes]) -> int | None:
 
 
 def stop_background_script(workload_id: str) -> bool:
+    if _runner_enabled():
+        _NEXT_RESTART_AT.pop(workload_id, None)
+        stopped = False
+        rc: int | None = None
+        try:
+            data = _runner_call("POST", f"/workloads/{workload_id}/stop", payload={}, timeout=12.0)
+            stopped = bool(data.get("stopped"))
+            rc = data.get("rc") if isinstance(data.get("rc"), int) else None
+        except Exception as exc:
+            logger.warning("Runner stop failed for %s: %s", workload_id, exc)
+        with db.connect() as conn:
+            conn.execute(
+                """UPDATE workloads
+                   SET status = 'stopped', desired_state = 'stopped', pid = NULL, pid_create_time = NULL, last_exit_code = ?
+                   WHERE id = ?""",
+                (rc, workload_id),
+            )
+        return stopped
     with _proc_lock:
         proc = _RUNNING_PROCS.pop(workload_id, None)
         _NEXT_RESTART_AT.pop(workload_id, None)
@@ -356,6 +446,74 @@ def _build_restart_args(wid: str, target: str) -> tuple[list[str] | None, Path |
     return None, None
 
 
+def _restart_remote_workload(wid: str, target: str, limits: dict[str, Any]) -> None:
+    argv, cwd = _build_restart_args(wid, target)
+    start_background_script(wid, target, resource_limits=limits, argv=argv, cwd=cwd)
+
+
+def _supervise_remote_workloads(rows: list[Any], now_mono: float) -> None:
+    for r in rows:
+        wid = r["id"]
+        alive, rc = is_workload_alive(wid)
+        if alive:
+            continue
+        retry_at = _NEXT_RESTART_AT.get(wid)
+        if retry_at and now_mono >= retry_at and r["desired_state"] == "running" and r["auto_restart"]:
+            _NEXT_RESTART_AT.pop(wid, None)
+            try:
+                limits = json.loads(r["resource_limits_json"] or "{}")
+                _restart_remote_workload(wid, r["target"], limits)
+            except Exception as exc:
+                logger.warning("Remote backoff restart failed for %s: %s", wid, exc)
+                _NEXT_RESTART_AT[wid] = time.monotonic() + 15.0
+            continue
+        if retry_at:
+            continue
+        if rc is not None:
+            with db.connect() as conn:
+                conn.execute(
+                    "UPDATE workloads SET pid = NULL, pid_create_time = NULL, last_exit_code = ?, status = ? WHERE id = ?",
+                    (rc, "idle" if rc == 0 else "error", wid),
+                )
+            if rc != 0:
+                alerts_service.create_alert(
+                    "warning",
+                    f"workload:{wid}",
+                    f"Script '{r['name']}' terminato con errore (exit {rc})",
+                    "Verifica i log dello script.",
+                )
+                if r["auto_restart"] and r["desired_state"] == "running":
+                    dq = _CRASH_HISTORY[wid]
+                    while dq and (now_mono - dq[0]) > _CRASH_WINDOW_SECONDS:
+                        dq.popleft()
+                    dq.append(now_mono)
+                    if len(dq) > _MAX_CRASHES_PER_WINDOW:
+                        alerts_service.create_alert(
+                            "critical",
+                            f"workload:{wid}",
+                            f"Crash-loop bloccato per '{r['name']}'",
+                            f"Troppi crash ({len(dq)} in 5 minuti): auto-restart sospeso.",
+                        )
+                        with db.connect() as conn:
+                            conn.execute(
+                                "UPDATE workloads SET desired_state = 'stopped', status = 'error' WHERE id = ?",
+                                (wid,),
+                            )
+                    else:
+                        delay = min(120.0, 5.0 * (2 ** (len(dq) - 1)))
+                        _NEXT_RESTART_AT[wid] = now_mono + delay
+            else:
+                if r["desired_state"] == "running" and r["auto_restart"]:
+                    _NEXT_RESTART_AT[wid] = now_mono
+            continue
+        # Unknown/lost process in runner: restart desired running workloads with a small guard delay
+        if r["desired_state"] == "running" and r["auto_restart"]:
+            _NEXT_RESTART_AT[wid] = now_mono + 5.0
+        elif r["status"] == "running":
+            with db.connect() as conn:
+                conn.execute("UPDATE workloads SET status = 'idle' WHERE id = ?", (wid,))
+
+
 def supervise_workloads() -> None:
     """Check background processes for crashes, rotate logs, and auto-restart with backoff."""
     now_mono = time.monotonic()
@@ -363,6 +521,10 @@ def supervise_workloads() -> None:
         rows = conn.execute(
             "SELECT id, name, target, runtime, status, desired_state, auto_restart, pid, resource_limits_json FROM workloads WHERE runtime = 'script'"
         ).fetchall()
+
+    if _runner_enabled():
+        _supervise_remote_workloads(rows, now_mono)
+        return
 
     for r in rows:
         wid = r["id"]
@@ -533,8 +695,17 @@ def shutdown_scheduler() -> None:
         if _scheduler is not None and _scheduler.running:
             _scheduler.shutdown(wait=False)
         _scheduler = None
-    with _proc_lock:
-        running_ids = list(_RUNNING_PROCS.keys())
+    if _runner_enabled():
+        with db.connect() as conn:
+            running_ids = [
+                r["id"]
+                for r in conn.execute(
+                    "SELECT id FROM workloads WHERE runtime = 'script' AND status = 'running'"
+                ).fetchall()
+            ]
+    else:
+        with _proc_lock:
+            running_ids = list(_RUNNING_PROCS.keys())
     for wid in running_ids:
         # Preserve desired_state during graceful server shutdown so boot reconciles on start
         with db.connect() as conn:

@@ -212,7 +212,10 @@ async def test_compose_deploy_uses_unique_project_name_per_slug(rev_env, monkeyp
         get_settings.cache_clear()
 
     assert any(
-        cmd[:5] == ["docker", "compose", "-p", "mi9-alpha-web", "up"] for cmd in captured_cmds
+        cmd[:4] == ["docker", "compose", "-p", "mi9-alpha-web"]
+        and "-f" in cmd
+        and "up" in cmd
+        for cmd in captured_cmds
     ), captured_cmds
 
 

@@ -65,6 +65,12 @@ def test_fail_closed_in_production() -> None:
     good_cfg.validate_production_security()
 
 
+def test_bootstrap_agent_key_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENABLE_BOOTSTRAP_AGENT_KEY", raising=False)
+    cfg = Settings(_env_file=None, demo_mode="true")
+    assert cfg.enable_bootstrap_agent_key is False
+
+
 def test_login_rate_limit_and_audit_log(client: TestClient) -> None:
     for _ in range(10):
         resp = client.post("/api/auth/login", json={"username": "admin", "password": "bad"})

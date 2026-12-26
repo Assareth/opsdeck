@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.config import PROJECT_ROOT, get_settings
+from app.config import get_settings
 
 MAX_EDIT_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB

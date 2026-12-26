@@ -8,16 +8,13 @@ import hmac
 import ipaddress
 import json
 import os
-import platform
 import re
 import secrets
-import shutil
 import stat
 import tarfile
 import tempfile
 import threading
 import time
-import uuid
 import zipfile
 from collections import deque
 from pathlib import Path
@@ -46,7 +43,7 @@ ALL_AGENT_SCOPES = [
     "alerts:write",
 ]
 
-RESERVED_SYSTEM_PORTS = {22, 8000, 8088, 11434, 5432, 6379}
+RESERVED_SYSTEM_PORTS = {22, 8000, 8088, 8089, 11434, 5432, 6379, 4096, 4097, 4098, 8765, 8766}
 PROTECTED_CONTAINERS = frozenset(
     {
         "coolify",
@@ -300,32 +297,40 @@ def validate_health_url(health_url: str, allowed_ports: list[int] | None = None)
     parsed = urlparse(clean)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise ValueError("health_url deve usare http:// o https://")
-    host = parsed.hostname.lower()
+    host = parsed.hostname.lower().rstrip(".")
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
 
-    # Block cloud metadata and reserved platform ports
+    # Block cloud metadata, link-local/reserved addresses and non-routable internals
+    ip_obj = None
     try:
         ip_obj = ipaddress.ip_address(host)
-        if ip_obj.is_link_local:
-            raise ValueError("health_url non può puntare a indirizzi link-local/metadata")
-        is_allowed_host = ip_obj.is_loopback or str(ip_obj).startswith("172.")
-    except ValueError as exc:
-        if "link-local" in str(exc):
-            raise
-        is_allowed_host = host in {"localhost", "host.docker.internal"} or host.startswith("mi9-")
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        if getattr(ip_obj, "ipv4_mapped", None):
+            ip_obj = ip_obj.ipv4_mapped
+        if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified or ip_obj.is_reserved:
+            raise ValueError("health_url non può puntare a indirizzi link-local/metadata/riservati")
+        docker_bridge = ipaddress.ip_network("172.16.0.0/12")
+        is_allowed_host = ip_obj.is_loopback or (ip_obj in docker_bridge)
+    else:
+        # Only local/container-internal hostnames; avoid attacker-controlled FQDNs like mi9-*.example.com
+        is_allowed_host = host in {"localhost", "host.docker.internal"} or (
+            host.startswith("mi9-") and "." not in host
+        )
 
     if not is_allowed_host:
         raise ValueError(f"health_url host non consentito per SSRF protection: {host}")
     if port in RESERVED_SYSTEM_PORTS:
         raise ValueError(f"health_url non può interrogare la porta di sistema {port}")
-    if allowed_ports:
+    if allowed_ports is not None:
         clean_allowed = set()
         for p in allowed_ports:
             try:
                 clean_allowed.add(int(str(p).split(":")[-1]))
             except ValueError:
                 continue
-        if clean_allowed and port not in clean_allowed:
+        if port not in clean_allowed:
             raise ValueError(f"health_url porta {port} non dichiarata tra le porte del progetto ({sorted(clean_allowed)})")
     return clean
 
@@ -343,7 +348,7 @@ async def stream_upload_to_tempfile(upload: UploadFile, max_bytes: int) -> Path:
             total += len(chunk)
             if total > max_bytes:
                 raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     detail=f"File troppo grande (limite {max_bytes // (1024 * 1024)} MB)",
                 )
             tmp.write(chunk)
@@ -438,7 +443,8 @@ def safe_extract_archive(
                             raise ValueError("Archivio supera la dimensione massima decompressa consentita")
                         out.write(buf)
                 if os.name == "posix" and (m.mode & 0o111):
-                    os.chmod(target, 0o755)
+                    # Owner-executable only; archive extraction already blocks symlinks/specials.
+                    os.chmod(target, 0o700)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
         return
 
     raise ValueError("Formato archivio supportato: .tar.gz, .tgz, .tar oppure .zip")

@@ -1,12 +1,15 @@
 """Managed projects & AI agent auto-registration routes."""
 
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.auth import enforce_agent_slug_access, get_current_user, require_step_up, verify_agent_scope
+from app.config import get_settings
 from app.db import db
+from app.security import PROTECTED_CONTAINERS
 from app.services import agent_deployer, agent_registry
 from app.store import store
 
@@ -44,8 +47,34 @@ def register_project(
     caller: dict[str, Any] = Depends(verify_agent_scope("projects:deploy")),
 ) -> dict[str, Any]:
     data = payload.model_dump()
-    if payload.slug:
-        enforce_agent_slug_access(caller, payload.slug)
+    try:
+        effective_slug = agent_registry.validate_slug(payload.slug or agent_registry.derive_project_slug(payload.name))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    enforce_agent_slug_access(caller, effective_slug)
+    if caller["actor_type"] == "agent_token":
+        # Scoped tokens may only register their own slug and cannot reference protected/host containers
+        # or escape their project directory.
+        container = str(data.get("docker_container") or "").strip()
+        if container and (container in PROTECTED_CONTAINERS or container != f"mi9-{effective_slug}"):
+            raise HTTPException(status_code=403, detail="Container non consentito per il token agente")
+        projects_dir = get_settings().resolved_projects_dir.resolve()
+        project_root = (projects_dir / effective_slug).resolve()
+        if not project_root.is_relative_to(projects_dir):
+            raise HTTPException(status_code=403, detail="Directory progetto non consentita")
+        raw_path = str(data.get("path") or "").strip()
+        if raw_path:
+            candidate = Path(raw_path)
+            resolved = (candidate if candidate.is_absolute() else projects_dir / candidate).resolve()
+            if not resolved.is_relative_to(project_root):
+                raise HTTPException(status_code=403, detail="Percorso progetto fuori dalla directory dello slug")
+        command = str(data.get("command") or "").strip()
+        if command:
+            first = command.split()[0].strip('"').strip("'")
+            cmd_candidate = Path(first)
+            resolved_cmd = (cmd_candidate if cmd_candidate.is_absolute() else project_root / cmd_candidate).resolve()
+            if not resolved_cmd.is_relative_to(project_root):
+                raise HTTPException(status_code=403, detail="Comando progetto fuori dalla directory dello slug")
     if caller["actor_type"] != "admin" or not data.get("deployed_by"):
         data["deployed_by"] = caller["actor"]
     try:

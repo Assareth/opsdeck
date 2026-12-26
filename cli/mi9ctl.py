@@ -7,21 +7,72 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 
-EXCLUDED_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", "dist", "build"}
-_SECRET_FILENAMES = {".env", "id_rsa", "id_ed25519", "mi9_ed25519", "mi9_ed25519.pub"}
-_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+EXCLUDED_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    "dist",
+    "build",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".kube",
+    ".docker",
+}
+_SECRET_FILENAMES = {
+    ".env",
+    ".env.enc",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".git-credentials",
+    ".htpasswd",
+    "credentials",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "mi9_ed25519",
+    "mi9_ed25519.pub",
+    "authorized_keys",
+}
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
+_REDACT_PATTERNS = [
+    re.compile(r"mi9_tok_[A-Za-z0-9_-]{8,}"),
+    re.compile(r"(?i)(authorization:\s*bearer\s+|bearer\s+)[A-Za-z0-9._-]{12,}"),
+    re.compile(r"(?i)(password|secret|token|api_key|apikey|database_url)\s*[:=]\s*[^\s,;\"']{4,}"),
+    re.compile(r"\b\d{7,12}:[A-Za-z0-9_-]{25,}\b"),
+]
+
+
+def _redact(text: Any) -> str:
+    out = str(text)
+    key = os.environ.get("MI9_API_KEY", "").strip()
+    if key:
+        out = out.replace(key, "[REDACTED]")
+    for pat in _REDACT_PATTERNS:
+        out = pat.sub(lambda m: f"{m.group(1)}[REDACTED]" if m.lastindex else "[REDACTED]", out)
+    return out
 
 
 def _cfg(require_key: bool = True) -> tuple[str, str]:
-    url = os.environ.get("MI9_URL", "http://127.0.0.1:8088").rstrip("/")
+    url = os.environ.get("MI9_URL", "http://127.0.0.1:8088").strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        print("ERRORE: MI9_URL non valido (usa http:// o https://).", file=sys.stderr)
+        sys.exit(2)
     key = os.environ.get("MI9_API_KEY", "").strip()
     if require_key and not key:
         print("ERRORE: imposta MI9_API_KEY prima di usare mi9ctl.", file=sys.stderr)
@@ -34,26 +85,40 @@ def _req(method: str, path: str, require_key: bool = True, **kwargs: Any) -> Any
     headers = dict(kwargs.pop("headers", {}) or {})
     if key:
         headers["X-MI9-Key"] = key
-    with httpx.Client(timeout=kwargs.pop("timeout", 60.0)) as client:
-        resp = client.request(method, f"{url}{path}", headers=headers, **kwargs)
+    try:
+        with httpx.Client(timeout=kwargs.pop("timeout", 60.0)) as client:
+            resp = client.request(method, f"{url}{path}", headers=headers, **kwargs)
+    except httpx.HTTPError as exc:
+        print(f"ERRORE connessione: {_redact(exc)}", file=sys.stderr)
+        sys.exit(1)
     if resp.status_code >= 400:
-        print(f"HTTP {resp.status_code}: {resp.text}", file=sys.stderr)
+        print(f"HTTP {resp.status_code}: {_redact(resp.text)}", file=sys.stderr)
         sys.exit(1)
     return resp.json()
 
 
 def _pack_dir(directory: Path) -> bytes:
     buf = io.BytesIO()
+    file_count = 0
+    total_bytes = 0
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for dirpath, dirnames, filenames in os.walk(directory):
-            dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS and not (Path(dirpath) / d).is_symlink())
+            dirnames[:] = sorted(
+                d
+                for d in dirnames
+                if d not in EXCLUDED_DIRS and not (Path(dirpath) / d).is_symlink()
+            )
             for fname in sorted(filenames):
                 low = fname.lower()
                 if low in _SECRET_FILENAMES or low.startswith(".env.") or any(low.endswith(s) for s in _SECRET_SUFFIXES):
                     continue
                 full = Path(dirpath) / fname
-                if full.is_symlink():
+                if full.is_symlink() or not full.is_file():
                     continue
+                file_count += 1
+                total_bytes += full.stat().st_size
+                if file_count > 2500 or total_bytes > 45 * 1024 * 1024:
+                    raise ValueError("Progetto troppo grande da caricare (limite 2500 file / 45 MB)")
                 rel = full.relative_to(directory).as_posix()
                 tf.add(full, arcname=rel, recursive=False)
     return buf.getvalue()

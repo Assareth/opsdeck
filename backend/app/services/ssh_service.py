@@ -189,12 +189,17 @@ async def connect_ssh_for_kwargs(raw_kwargs: dict[str, Any]) -> asyncssh.SSHClie
     return await asyncssh.connect(**kwargs, connect_timeout=6.0)
 
 
-async def exec_ssh_command(command: str, profile_id: str | None = None, timeout: float = 15.0) -> tuple[int, str, str]:
+async def exec_ssh_command(
+    command: str,
+    profile_id: str | None = None,
+    timeout: float = 15.0,
+    stdin_data: str | bytes | None = None,
+) -> tuple[int, str, str]:
     """Run a non-interactive command on the MI9 Ubuntu host via asyncssh with host key verification."""
     kwargs = resolve_ssh_connection_kwargs(profile_id)
     if kwargs is None:
         raise RuntimeError("Nessun profilo SSH configurato per connettersi all'host")
     async with await connect_ssh_for_kwargs(kwargs) as conn:
-        res = await conn.run(command, timeout=timeout)
+        res = await conn.run(command, timeout=timeout, input=stdin_data)
         rc = res.exit_status if res.exit_status is not None else -1
         return rc, (res.stdout or ""), (res.stderr or "")

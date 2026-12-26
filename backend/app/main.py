@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import hmac
+import ipaddress
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -72,6 +73,18 @@ app = FastAPI(
 @app.middleware("http")
 async def security_and_csrf_middleware(request: Request, call_next):
     cfg = get_settings()
+
+    # Workloads run inside the runner container on runner_net; they must never reach the dashboard API.
+    client_host = request.client.host if request.client else ""
+    if client_host:
+        try:
+            if ipaddress.ip_address(client_host) in ipaddress.ip_network(cfg.opsdeck_runner_subnet.strip(), strict=False):
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": "Accesso non consentito dalla rete runner."},
+                )
+        except ValueError:
+            pass
 
     # Enforce Origin + double-submit CSRF token on cookie-authenticated mutations
     if request.method in _MUTATING_METHODS and request.url.path not in _CSRF_EXEMPT_PATHS:

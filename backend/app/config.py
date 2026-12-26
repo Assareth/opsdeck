@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables and .env."""
 
 from functools import lru_cache
+import ipaddress
 from pathlib import Path
 import platform
 import re
@@ -61,7 +62,12 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     dashboard_port: int = 8088
     max_upload_mb: int = 50
-    enable_bootstrap_agent_key: bool = True
+    enable_bootstrap_agent_key: bool = False
+    opsdeck_runner_url: str = ""
+    opsdeck_runner_token: str = ""
+    opsdeck_deployer_url: str = ""
+    opsdeck_deployer_token: str = ""
+    opsdeck_runner_subnet: str = "172.31.0.0/24"
     allowed_systemd_units: str = "opencode-server.service,opencode-orchestrator.service,phase7-shadow.service,amazon-discovery-monitor.service,gocker.service,mi9-*.service"
 
     model_config = SettingsConfigDict(
@@ -97,11 +103,30 @@ class Settings(BaseSettings):
             problems.append("SECRET_KEY non valido o predefinito (minimo 24 caratteri casuali)")
         if self.agent_api_key == "changeme-agent-key" and self.enable_bootstrap_agent_key:
             problems.append("AGENT_API_KEY usa ancora il valore predefinito")
-        for label, raw_url in (("OLLAMA_URL", self.ollama_url), ("COOLIFY_URL", self.coolify_url)):
+        for label, raw_url in (
+            ("OLLAMA_URL", self.ollama_url),
+            ("COOLIFY_URL", self.coolify_url),
+            ("OPSDECK_RUNNER_URL", self.opsdeck_runner_url),
+            ("OPSDECK_DEPLOYER_URL", self.opsdeck_deployer_url),
+        ):
             if raw_url.strip():
                 parsed = urlparse(raw_url.strip())
                 if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                     problems.append(f"{label} deve essere un URL http/https valido")
+        if self.opsdeck_runner_url.strip():
+            tok = self.opsdeck_runner_token.strip()
+            if len(tok) < 32 or tok.startswith("change-this") or tok == "changeme-runner-token":
+                problems.append("OPSDECK_RUNNER_TOKEN mancante/debole (minimo 32 caratteri casuali) con runner isolato attivo")
+            if not self.opsdeck_deployer_url.strip():
+                problems.append("OPSDECK_DEPLOYER_URL mancante con runner isolato attivo")
+        if self.opsdeck_deployer_url.strip():
+            dtok = self.opsdeck_deployer_token.strip()
+            if len(dtok) < 32 or dtok.startswith("change-this") or dtok == "changeme-deployer-token":
+                problems.append("OPSDECK_DEPLOYER_TOKEN mancante/debole (minimo 32 caratteri casuali) con deployer isolato attivo")
+        try:
+            ipaddress.ip_network(self.opsdeck_runner_subnet.strip(), strict=False)
+        except ValueError:
+            problems.append("OPSDECK_RUNNER_SUBNET non valida")
         if self.alert_telegram_bot_token.strip():
             if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{20,}", self.alert_telegram_bot_token.strip()):
                 problems.append("ALERT_TELEGRAM_BOT_TOKEN non ha un formato valido")

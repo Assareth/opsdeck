@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -19,7 +18,6 @@ from typing import Any
 
 import httpx
 import psutil
-import yaml
 
 from app.config import get_settings
 from app.db import db, utc_now_iso
@@ -32,6 +30,7 @@ from app.security import (
     validate_health_url,
     validate_http_url,
 )
+from app.services import compose_guard
 from app.services import (
     agent_registry,
     ai_service,
@@ -46,8 +45,11 @@ from app.store import store
 
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_PORT_MAP_RE = re.compile(r"^(?:127\.0\.0\.1:)?(\d{2,5})(?::(\d{2,5}))?(?:/(?:tcp|udp))?$")
 _CONTAINER_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,62}$")
+_MAX_ENV_VARS = 200
+_MAX_ENV_KEY_CHARS = 128
+_MAX_ENV_VALUE_CHARS = 8192
+_SENSITIVE_ENV_KEY_RE = re.compile(r"(?i)(secret|token|passw|api[_-]?key|credential|private|auth)")
 
 _SLUG_LOCKS: dict[str, asyncio.Lock] = {}
 logger = logging.getLogger(__name__)
@@ -339,8 +341,10 @@ def upload_project_bundle(
 
 
 def _format_env_line(key: str, val: str) -> str:
-    if not _ENV_KEY_RE.match(key):
-        raise ValueError(f"Nome variabile ambiente non valido: {key}")
+    if not _ENV_KEY_RE.match(key) or len(key) > _MAX_ENV_KEY_CHARS:
+        raise ValueError(f"Nome variabile ambiente non valido: {key[:40]}")
+    if len(val) > _MAX_ENV_VALUE_CHARS:
+        raise ValueError(f"Valore variabile ambiente {key} troppo lungo (max {_MAX_ENV_VALUE_CHARS} caratteri)")
     if any(ch in val for ch in ("\r", "\n", "\x00")):
         raise ValueError(f"Valore variabile ambiente {key} contiene caratteri non consentiti")
     return f"{key}={val}"
@@ -360,6 +364,8 @@ def _write_secret_file(path: Path, text: str) -> None:
 def set_project_env(slug: str, env_vars: dict[str, str]) -> dict[str, Any]:
     clean_slug = validate_slug(slug)
     proj_root = _project_root_dir(clean_slug)
+    if len(env_vars) > _MAX_ENV_VARS:
+        raise ValueError(f"Troppe variabili ambiente (limite {_MAX_ENV_VARS})")
 
     lines = [_format_env_line(str(k), str(v)) for k, v in env_vars.items()]
     env_text = "\n".join(lines) + ("\n" if lines else "")
@@ -439,63 +445,122 @@ async def _run_cmd(argv: list[str], cwd: Path, timeout: int = 180) -> tuple[int,
     )
 
 
-def _validate_compose_file(compose_path: Path, project_root: Path) -> None:
-    """Reject privileged flags, host namespaces, and host bind-mounts outside project root."""
-    raw = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("docker-compose.yml non valido")
-    services = raw.get("services") or {}
-    if not isinstance(services, dict) or not services:
-        raise ValueError("docker-compose.yml privo di servizi")
-    forbidden_keys = {"privileged", "cap_add", "devices", "userns_mode"}
-    for svc_name, svc in services.items():
-        if not isinstance(svc, dict):
-            continue
-        if any(svc.get(k) for k in forbidden_keys):
-            raise PermissionError(f"Servizio compose '{svc_name}' usa direttive privilegiate non consentite")
-        for ns_key in ("network_mode", "pid", "ipc"):
-            if str(svc.get(ns_key, "")).strip().lower() == "host":
-                raise PermissionError(f"Servizio compose '{svc_name}' richiede {ns_key}: host non consentito")
-        for vol in svc.get("volumes") or []:
-            v_str = str(vol.get("source", "") if isinstance(vol, dict) else str(vol).split(":", 1)[0]).strip()
-            if v_str.startswith("/") or v_str.startswith("~"):
-                resolved_v = Path(v_str).resolve()
-                if not resolved_v.is_relative_to(project_root.resolve()):
-                    raise PermissionError(f"Bind mount fuori dal progetto bloccato: {v_str}")
-
-
-def _validate_ports(ports: list[Any]) -> list[str]:
-    clean: list[str] = []
-    for raw in ports:
-        s = str(raw).strip()
-        if not s:
-            continue
-        m = _PORT_MAP_RE.match(s)
-        if not m:
-            raise ValueError(f"Mapping porta non valido: {s}")
-        host_port = int(m.group(1))
-        if host_port < 1024 or host_port in {8000, 8088, 11434}:
-            raise PermissionError(f"Porta host non consentita/riservata: {host_port}")
-        clean.append(s)
-    return clean
-
-
-def _parse_port_numbers(ports: list[str]) -> list[int]:
-    out: list[int] = []
-    for p in ports:
-        s = str(p).split("/", 1)[0]
-        parts = s.split(":")
-        # For host:container or 127.0.0.1:host:container, host port is the one exposed on localhost
+def _deployer_call(method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 300.0) -> dict[str, Any]:
+    cfg = get_settings()
+    url = cfg.opsdeck_deployer_url.rstrip("/")
+    token = cfg.opsdeck_deployer_token.strip()
+    if not url or not token:
+        raise RuntimeError("Deployer isolato non configurato")
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.request(method, f"{url}{path}", headers={"X-Deploy-Token": token}, json=payload)
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Errore connessione deployer isolato: {redact_secrets(str(exc))}") from exc
+    if resp.status_code >= 400:
         try:
-            if len(parts) == 3:
-                out.append(int(parts[1]))
-            elif len(parts) == 2:
-                out.append(int(parts[0]))
-            else:
-                out.append(int(parts[0]))
-        except ValueError:
-            continue
-    return out
+            detail = resp.json().get("detail")
+        except Exception:
+            detail = resp.text[:200]
+        raise RuntimeError(f"Deployer isolato HTTP {resp.status_code}: {redact_secrets(str(detail))}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise RuntimeError("Risposta deployer isolato non valida") from exc
+    return data if isinstance(data, dict) else {}
+
+
+async def _runner_job(
+    argv: list[str],
+    cwd: Path,
+    timeout: int = 180,
+    resource_limits: dict[str, Any] | None = None,
+) -> tuple[int, str, str]:
+    """Run a preparation/build command in the isolated runner when configured; local fallback for dev/tests."""
+    if not orchestrator._runner_enabled():
+        return await _run_cmd(argv, cwd, timeout)
+    payload = {
+        "argv": [str(a) for a in argv],
+        "cwd": str(cwd),
+        "env": {},
+        "resource_limits": resource_limits or {},
+        "timeout_s": max(1, min(300, int(timeout))),
+    }
+    data = await asyncio.to_thread(
+        orchestrator._runner_call, "POST", "/jobs/run", payload, float(timeout) + 15.0
+    )
+    return int(data.get("rc") or 0), str(data.get("stdout") or ""), str(data.get("stderr") or "")
+
+
+async def _runner_probe(url: str, allowed_ports: list[int]) -> tuple[bool, int | None, str]:
+    data = await asyncio.to_thread(
+        orchestrator._runner_call,
+        "POST",
+        "/probe",
+        {"url": url, "allowed_ports": allowed_ports},
+        10.0,
+    )
+    return bool(data.get("ok")), data.get("status"), str(data.get("error") or "")
+
+
+async def _docker_deploy(
+    clean_slug: str,
+    version: str,
+    mode: str,
+    compose_file: str,
+    container_name: str,
+    ports: list[str],
+    resource_limits: dict[str, Any],
+    timeout: int = 240,
+) -> tuple[int, str, str, bool]:
+    if not get_settings().opsdeck_deployer_url.strip():
+        raise RuntimeError("Deployer isolato non configurato")
+    payload = {
+        "slug": clean_slug,
+        "version": version,
+        "mode": mode,
+        "compose_file": compose_file or "docker-compose.yml",
+        "container_name": container_name,
+        "ports": ports,
+        "resource_limits": resource_limits,
+        "timeout_s": max(30, min(300, int(timeout))),
+    }
+    data = await asyncio.to_thread(_deployer_call, "POST", "/docker/deploy", payload, float(timeout) + 30.0)
+    return (
+        int(data.get("rc") or 0),
+        str(data.get("stdout") or ""),
+        str(data.get("stderr") or ""),
+        bool(data.get("timed_out")),
+    )
+
+
+async def _docker_down(
+    clean_slug: str,
+    mode: str,
+    compose_file: str,
+    container_name: str,
+) -> None:
+    if not get_settings().opsdeck_deployer_url.strip():
+        return
+    payload = {
+        "slug": clean_slug,
+        "mode": mode,
+        "compose_file": compose_file or "docker-compose.yml",
+        "container_name": container_name,
+    }
+    await asyncio.to_thread(_deployer_call, "POST", "/docker/down", payload, 150.0)
+
+
+_reject_interpolation = compose_guard.reject_interpolation
+_resolve_compose_host_path = compose_guard.resolve_compose_host_path
+_validate_compose_port_mapping = compose_guard.validate_compose_port_mapping
+_validate_compose_volume = compose_guard.validate_compose_volume
+_validate_compose_common_path = compose_guard.validate_compose_common_path
+_validate_compose_file = compose_guard.validate_compose_file
+_write_compose_security_override = compose_guard.write_compose_security_override
+
+
+_validate_ports = compose_guard.validate_ports
+_parse_port_numbers = compose_guard.parse_port_numbers
 
 
 def _venv_python_path(venv_dir: Path) -> Path:
@@ -504,16 +569,44 @@ def _venv_python_path(venv_dir: Path) -> Path:
     return venv_dir / "bin" / "python"
 
 
-async def _ensure_python_venv(proj_root: Path, current_dir: Path) -> Path:
+async def _copy_tree_isolated(src: Path, dst: Path, cwd: Path, resource_limits: dict[str, Any] | None = None) -> None:
+    """Copy a project tree inside the runner sandbox when configured (keeps heavy I/O out of the dashboard)."""
+    if orchestrator._runner_enabled():
+        script = (
+            "import shutil, sys\n"
+            "shutil.rmtree(sys.argv[2], ignore_errors=True)\n"
+            "shutil.copytree(sys.argv[1], sys.argv[2], symlinks=True)\n"
+        )
+        rc, _, err = await _runner_job(
+            [sys.executable, "-c", script, str(src), str(dst)],
+            cwd=cwd,
+            timeout=120,
+            resource_limits=resource_limits,
+        )
+        if rc != 0:
+            raise RuntimeError(f"Copia node_modules fallita: {redact_secrets(err[-300:])}")
+        return
+    if dst.exists():
+        shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst, symlinks=True)
+
+
+async def _ensure_python_venv(
+    proj_root: Path,
+    current_dir: Path,
+    resource_limits: dict[str, Any] | None = None,
+) -> Path:
     venv_dir = proj_root / ".venv"
     venv_py = _venv_python_path(venv_dir)
     if not venv_py.exists():
         # System-site-packages allows reusing already-installed packages cleanly when offline,
         # while still isolating new pip installs inside the project's own .venv.
-        rc, _, err = await _run_cmd(
-            [sys.executable, "-m", "venv", "--system-site-packages", str(venv_dir)],
+        # System-site-packages provides the pinned pip 26.x; --without-pip avoids the bundled old ensurepip wheel.
+        rc, _, err = await _runner_job(
+            [sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", str(venv_dir)],
             cwd=proj_root,
             timeout=90,
+            resource_limits=resource_limits,
         )
         if rc != 0 or not venv_py.exists():
             raise RuntimeError(f"Creazione virtualenv fallita: {redact_secrets(err[-300:])}")
@@ -532,16 +625,18 @@ async def _ensure_python_venv(proj_root: Path, current_dir: Path) -> Path:
         if prev_hash != dep_hash:
             if req_file.is_file():
                 # Skip packages already satisfied unless needed so offline/fast deploys work cleanly
-                rc, _, err = await _run_cmd(
+                rc, _, err = await _runner_job(
                     [str(venv_py), "-m", "pip", "install", "--no-input", "--disable-pip-version-check", "-r", str(req_file)],
                     cwd=current_dir,
                     timeout=180,
+                    resource_limits=resource_limits,
                 )
             else:
-                rc, _, err = await _run_cmd(
+                rc, _, err = await _runner_job(
                     [str(venv_py), "-m", "pip", "install", "--no-input", "--disable-pip-version-check", "."],
                     cwd=current_dir,
                     timeout=180,
+                    resource_limits=resource_limits,
                 )
             if rc != 0:
                 raise RuntimeError(f"Installazione dipendenze Python fallita: {redact_secrets(err[-300:])}")
@@ -550,7 +645,10 @@ async def _ensure_python_venv(proj_root: Path, current_dir: Path) -> Path:
 
 
 async def _prepare_node_project(
-    proj_root: Path, current_dir: Path, prod_only: bool = False
+    proj_root: Path,
+    current_dir: Path,
+    prod_only: bool = False,
+    resource_limits: dict[str, Any] | None = None,
 ) -> str:
     npm_exe = shutil.which("npm.cmd" if os.name == "nt" else "npm") or shutil.which("npm")
     if not npm_exe:
@@ -568,18 +666,16 @@ async def _prepare_node_project(
         prev_hash = cache_stamp.read_text(encoding="utf-8").strip() if cache_stamp.exists() else ""
         if prev_hash == pkg_hash and cache_nm.is_dir():
             if not target_nm.exists():
-                shutil.copytree(cache_nm, target_nm, symlinks=True)
+                await _copy_tree_isolated(cache_nm, target_nm, current_dir, resource_limits)
         else:
             args = [npm_exe, "install", "--no-audit", "--no-fund"]
             if prod_only:
                 args.append("--omit=dev")
-            rc, _, err = await _run_cmd(args, cwd=current_dir, timeout=180)
+            rc, _, err = await _runner_job(args, cwd=current_dir, timeout=180, resource_limits=resource_limits)
             if rc != 0:
                 raise RuntimeError(f"npm install fallito: {redact_secrets(err[-300:])}")
             if target_nm.is_dir():
-                if cache_nm.exists():
-                    shutil.rmtree(cache_nm, ignore_errors=True)
-                shutil.copytree(target_nm, cache_nm, symlinks=True)
+                await _copy_tree_isolated(target_nm, cache_nm, current_dir, resource_limits)
                 cache_stamp.write_text(pkg_hash, encoding="utf-8")
     return npm_exe
 
@@ -589,8 +685,34 @@ async def _verify_health(
     workload_id: str | None = None,
     allowed_ports: list[int] | None = None,
     timeout_s: float = 3.0,
+    runtime: str = "",
 ) -> tuple[bool, str]:
     clean_url = validate_health_url(health_url, allowed_ports=allowed_ports) if health_url else ""
+    if clean_url and runtime == "script" and orchestrator._runner_enabled():
+        # Script workloads listen inside the runner container; probe from the runner network namespace.
+        last_err = "Nessuna risposta valida"
+        for _ in range(10):
+            try:
+                ok, status, err = await _runner_probe(clean_url, allowed_ports or [])
+                if ok:
+                    return True, f"HTTP {status}"
+                last_err = f"HTTP {status}" if status is not None else (err or "Nessuna risposta valida")
+            except Exception as exc:
+                last_err = redact_secrets(str(exc))
+            if workload_id:
+                alive, rc = orchestrator.is_workload_alive(workload_id)
+                if not alive and rc is not None:
+                    return False, f"Processo terminato prematuramente (exit={rc})"
+            await asyncio.sleep(0.5)
+        return False, f"Healthcheck fallito su {clean_url}: {last_err}"
+    if clean_url and get_settings().opsdeck_runner_url.strip():
+        # Docker workloads publish ports on the host; loopback inside the dashboard container does not reach them.
+        from urllib.parse import urlparse, urlunparse
+
+        parsed = urlparse(clean_url)
+        if (parsed.hostname or "").lower() in {"127.0.0.1", "localhost"}:
+            netloc = f"host.docker.internal:{parsed.port}" if parsed.port else "host.docker.internal"
+            clean_url = urlunparse(parsed._replace(netloc=netloc))
     if clean_url:
         last_err = "Nessuna risposta valida"
         for _ in range(10):
@@ -689,7 +811,6 @@ async def _deploy_project_locked(
         else:
             raise ValueError("Impossibile determinare entrypoint/build per runtime script")
 
-    start_command = (payload.get("start_command") or "").strip()
     description = (payload.get("description") or "").strip()
     deployed_by = (payload.get("deployed_by") or "agent").strip()
 
@@ -853,7 +974,7 @@ async def _deploy_project_locked(
     elif not current_dir.exists():
         current_dir.mkdir(parents=True, exist_ok=True)
 
-    record = agent_registry.register_project(
+    agent_registry.register_project(
         {
             "name": name,
             "slug": clean_slug,
@@ -877,6 +998,7 @@ async def _deploy_project_locked(
 
     deploy_ok = True
     deploy_msg = "Deploy completato"
+    compose_file: Path | None = None
 
     try:
         if runtime == "docker":
@@ -889,60 +1011,116 @@ async def _deploy_project_locked(
             if not compose_file and not has_dockerfile:
                 raise RuntimeError("Runtime Docker selezionato ma mancano Dockerfile e docker-compose.yml")
             if not is_demo_mode():
-                if compose_file is not None:
-                    _validate_compose_file(compose_file, proj_root)
-                    rc, _, err = await _run_cmd(
-                        ["docker", "compose", "-p", f"mi9-{clean_slug}", "up", "-d", "--build"],
-                        cwd=current_dir,
-                        timeout=240,
-                    )
-                    if rc != 0:
-                        deploy_ok = False
-                        deploy_msg = redact_secrets(err[-300:]) or "docker compose up fallito"
-                elif has_dockerfile:
-                    rc, _, err = await _run_cmd(
-                        ["docker", "build", "-t", f"mi9/{clean_slug}:{version}", "."],
-                        cwd=current_dir,
-                        timeout=240,
-                    )
-                    if rc != 0:
-                        deploy_ok = False
-                        deploy_msg = redact_secrets(err[-300:]) or "docker build fallito"
-                    else:
-                        await _run_cmd(["docker", "rm", "-f", container_name], cwd=current_dir, timeout=30)
-                        run_cmd = [
-                            "docker",
-                            "run",
-                            "-d",
-                            "--name",
+                if get_settings().opsdeck_deployer_url.strip():
+                    if compose_file is not None:
+                        rc, _, err, timed_out = await _docker_deploy(
+                            clean_slug,
+                            version,
+                            "compose",
+                            compose_file.name,
                             container_name,
-                            "--restart",
-                            "unless-stopped",
-                            "--cap-drop=ALL",
-                            "--security-opt=no-new-privileges:true",
-                            "--pids-limit=256",
-                            "--memory",
-                            f"{mem_mb}m",
-                            "--cpus",
-                            f"{cpus}",
-                            "--log-opt",
-                            "max-size=10m",
-                            "--log-opt",
-                            "max-file=3",
-                            "--label",
-                            "mi9.managed=true",
-                            "--label",
-                            f"mi9.slug={clean_slug}",
-                        ]
-                        if (current_dir / ".env").is_file():
-                            run_cmd.extend(["--env-file", str(current_dir / ".env")])
-                        for p in ports:
-                            run_cmd.extend(["-p", str(p)])
-                        run_cmd.append(f"mi9/{clean_slug}:{version}")
-                        rc2, _, err2 = await _run_cmd(run_cmd, cwd=current_dir, timeout=45)
-                        if rc2 != 0:
+                            ports,
+                            resource_limits,
+                            timeout=240,
+                        )
+                        if rc != 0:
                             deploy_ok = False
-                            deploy_msg = redact_secrets(err2[-300:]) or "docker run fallito"
+                            deploy_msg = redact_secrets(err[-300:]) or (
+                                "docker compose up scaduto" if timed_out else "docker compose up fallito"
+                            )
+                    elif has_dockerfile:
+                        rc, _, err, timed_out = await _docker_deploy(
+                            clean_slug,
+                            version,
+                            "dockerfile",
+                            "",
+                            container_name,
+                            ports,
+                            resource_limits,
+                            timeout=240,
+                        )
+                        if rc != 0:
+                            deploy_ok = False
+                            deploy_msg = redact_secrets(err[-300:]) or (
+                                "docker build/run scaduto" if timed_out else "docker build/run fallito"
+                            )
+                else:
+                    # Local fallback for development/tests without the isolated deployer.
+                    if compose_file is not None:
+                        _validate_compose_file(compose_file, proj_root)
+                        override_path = _write_compose_security_override(
+                            compose_file, current_dir, mem_mb=mem_mb, cpus=cpus, slug=clean_slug
+                        )
+                        try:
+                            rc, _, err = await _run_cmd(
+                                [
+                                    "docker",
+                                    "compose",
+                                    "-p",
+                                    f"mi9-{clean_slug}",
+                                    "-f",
+                                    str(compose_file),
+                                    "-f",
+                                    str(override_path),
+                                    "up",
+                                    "-d",
+                                    "--build",
+                                ],
+                                cwd=current_dir,
+                                timeout=240,
+                            )
+                        finally:
+                            override_path.unlink(missing_ok=True)
+                        if rc != 0:
+                            deploy_ok = False
+                            deploy_msg = redact_secrets(err[-300:]) or "docker compose up fallito"
+                    elif has_dockerfile:
+                        rc, _, err = await _run_cmd(
+                            ["docker", "build", "-t", f"mi9/{clean_slug}:{version}", "."],
+                            cwd=current_dir,
+                            timeout=240,
+                        )
+                        if rc != 0:
+                            deploy_ok = False
+                            deploy_msg = redact_secrets(err[-300:]) or "docker build fallito"
+                        else:
+                            await _run_cmd(["docker", "rm", "-f", container_name], cwd=current_dir, timeout=30)
+                            run_cmd = [
+                                "docker",
+                                "run",
+                                "-d",
+                                "--name",
+                                container_name,
+                                "--restart",
+                                "unless-stopped",
+                                "--security-opt=no-new-privileges:true",
+                                "--pids-limit=256",
+                                "--memory",
+                                f"{mem_mb}m",
+                                "--memory-swap",
+                                f"{mem_mb}m",
+                                "--cpus",
+                                f"{cpus}",
+                                "--log-opt",
+                                "max-size=10m",
+                                "--log-opt",
+                                "max-file=3",
+                                "--label",
+                                "mi9.managed=true",
+                                "--label",
+                                f"mi9.slug={clean_slug}",
+                            ]
+                            for cap in compose_guard.CAP_DROP_BASELINE:
+                                run_cmd.extend(["--cap-drop", cap])
+                            if (current_dir / ".env").is_file():
+                                run_cmd.extend(["--env-file", str(current_dir / ".env")])
+                            for p in ports:
+                                run_cmd.extend(["-p", str(p)])
+                            run_cmd.append(f"mi9/{clean_slug}:{version}")
+                            rc2, _, err2 = await _run_cmd(run_cmd, cwd=current_dir, timeout=45)
+                            if rc2 != 0:
+                                deploy_ok = False
+                                deploy_msg = redact_secrets(err2[-300:]) or "docker run fallito"
 
         elif runtime == "coolify":
             await coolify_service.resource_action(coolify_uuid, "deploy")
@@ -956,8 +1134,12 @@ async def _deploy_project_locked(
 
             argv: list[str]
             if analysis["is_frontend_build"]:
-                npm_exe = await _prepare_node_project(proj_root, current_dir, prod_only=False)
-                rc_b, _, err_b = await _run_cmd([npm_exe, "run", "build"], cwd=current_dir, timeout=180)
+                npm_exe = await _prepare_node_project(
+                    proj_root, current_dir, prod_only=False, resource_limits=resource_limits
+                )
+                rc_b, _, err_b = await _runner_job(
+                    [npm_exe, "run", "build"], cwd=current_dir, timeout=180, resource_limits=resource_limits
+                )
                 if rc_b != 0:
                     raise RuntimeError(f"Build frontend fallita: {redact_secrets(err_b[-300:])}")
                 dist_dir = current_dir / "dist"
@@ -985,7 +1167,9 @@ async def _deploy_project_locked(
                 )
                 argv = [sys.executable, str(spa_srv), str(dist_dir), str(serve_port)]
             elif analysis["has_package_json"] and not analysis["has_requirements"] and entrypoint.endswith(".js"):
-                await _prepare_node_project(proj_root, current_dir, prod_only=True)
+                await _prepare_node_project(
+                    proj_root, current_dir, prod_only=True, resource_limits=resource_limits
+                )
                 node_exe = shutil.which("node.exe" if os.name == "nt" else "node") or shutil.which("node")
                 if not node_exe:
                     raise RuntimeError("Node.js non installato sull'ambiente di esecuzione")
@@ -993,7 +1177,7 @@ async def _deploy_project_locked(
             elif analysis["has_requirements"] or analysis["has_pyproject"] or entrypoint.endswith(".py"):
                 if not entrypoint or not (current_dir / entrypoint).is_file():
                     raise RuntimeError("Entrypoint Python non trovato nel bundle")
-                venv_py = await _ensure_python_venv(proj_root, current_dir)
+                venv_py = await _ensure_python_venv(proj_root, current_dir, resource_limits=resource_limits)
                 if analysis["asgi_target"] and bind_port:
                     argv = [
                         str(venv_py),
@@ -1032,6 +1216,7 @@ async def _deploy_project_locked(
                 health_url,
                 workload_id=wl_id if runtime == "script" else None,
                 allowed_ports=port_nums,
+                runtime=runtime,
             )
             if not ok_health:
                 deploy_ok = False
@@ -1050,7 +1235,27 @@ async def _deploy_project_locked(
         if runtime == "script":
             await asyncio.to_thread(orchestrator.stop_background_script, wl_id)
 
-        if allow_rollback and prev_version_for_rollback and (releases_dir / prev_version_for_rollback).is_dir():
+        can_rollback = bool(
+            allow_rollback
+            and prev_version_for_rollback
+            and (releases_dir / prev_version_for_rollback).is_dir()
+        )
+        if (
+            runtime == "docker"
+            and get_settings().opsdeck_deployer_url.strip()
+            and not can_rollback
+        ):
+            try:
+                await _docker_down(
+                    clean_slug,
+                    "compose" if compose_file is not None else "dockerfile",
+                    compose_file.name if compose_file is not None else "",
+                    container_name,
+                )
+            except Exception as cleanup_exc:
+                logger.warning("Cleanup container fallito per %s: %s", clean_slug, cleanup_exc)
+
+        if can_rollback:
             await _deploy_project_locked(
                 clean_slug,
                 {
@@ -1126,22 +1331,47 @@ async def rollback_project(
         )
 
 
-async def get_project_logs(slug: str, tail: int = 120) -> dict[str, Any]:
+async def get_project_logs(slug: str, tail: int = 120, is_agent: bool = False) -> dict[str, Any]:
     clean_slug = validate_slug(slug)
     proj = store.get_project_by_slug(clean_slug)
     if proj is None:
         raise KeyError(f"Progetto non trovato: {clean_slug}")
 
+    extra_secrets: list[str] = []
+    try:
+        _, env_map = _get_project_env_encrypted(clean_slug)
+        extra_secrets = [
+            str(v)
+            for k, v in env_map.items()
+            if v and len(str(v)) >= 6 and _SENSITIVE_ENV_KEY_RE.search(str(k))
+        ]
+    except Exception:
+        extra_secrets = []
+
     if proj.get("docker_container"):
+        container_name = str(proj["docker_container"])
+        if is_agent and (
+            container_name in PROTECTED_CONTAINERS
+            or container_name != f"mi9-{clean_slug}"
+        ):
+            raise PermissionError(f"Container '{container_name}' non accessibile all'agente per il progetto '{clean_slug}'")
         try:
-            d = docker_service.get_container_logs(proj["docker_container"], tail=tail)
-            return {"slug": clean_slug, "lines": [redact_secrets(l) for l in d["lines"]]}
+            d = docker_service.get_container_logs(container_name, tail=tail)
+            return {
+                "slug": clean_slug,
+                "lines": [redact_secrets(l, extra_secrets=extra_secrets) for l in d["lines"]],
+            }
+        except PermissionError:
+            raise
         except Exception:
             pass
     wl_id = f"wl-{clean_slug}"
     lines = orchestrator.read_workload_log_tail(wl_id, tail=tail)
     if lines:
-        return {"slug": clean_slug, "lines": lines}
+        return {
+            "slug": clean_slug,
+            "lines": [redact_secrets(l, extra_secrets=extra_secrets) for l in lines],
+        }
     return {
         "slug": clean_slug,
         "lines": [f"[{proj['updated_at']}] Progetto '{proj['name']}' stato={proj['status']} ({proj['version']})"],

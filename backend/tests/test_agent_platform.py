@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import sys
@@ -67,7 +68,7 @@ def test_mcp_server_tool_registry_and_local_analyzer(tmp_path: Path) -> None:
 
     # Verify all 13 MCP tools are registered on MCPServer instance
     tool_names = set(mi9_mcp._tool_manager._tools.keys())
-    assert {
+    expected_tools = {
         "mi9_get_server_profile",
         "mi9_analyze_local_project",
         "mi9_upload_project",
@@ -81,7 +82,40 @@ def test_mcp_server_tool_registry_and_local_analyzer(tmp_path: Path) -> None:
         "mi9_coolify_action",
         "mi9_list_docker",
         "mi9_list_alerts",
-    }.issubset(tool_names)
+    }
+    assert expected_tools.issubset(tool_names)
+
+
+def test_mcp_tool_annotations_cover_all_tools() -> None:
+    expected = {
+        "mi9_get_server_profile": (True, False, True, False),
+        "mi9_analyze_local_project": (True, False, True, False),
+        "mi9_upload_project": (False, True, False, False),
+        "mi9_set_project_env": (False, True, True, False),
+        "mi9_deploy_project": (False, True, False, True),
+        "mi9_rollback_project": (False, True, False, True),
+        "mi9_list_projects": (True, False, True, False),
+        "mi9_get_project_status": (True, False, True, False),
+        "mi9_get_project_logs": (True, False, True, False),
+        "mi9_list_coolify": (True, False, True, True),
+        "mi9_coolify_action": (False, True, False, True),
+        "mi9_list_docker": (True, False, True, False),
+        "mi9_list_alerts": (True, False, True, False),
+    }
+    tools = {t.name: t for t in asyncio.run(mi9_mcp.list_tools())}
+    assert expected.keys() <= tools.keys()
+    for name, values in expected.items():
+        ann = tools[name].annotations
+        assert ann is not None, f"{name} has no annotations"
+        dumped = ann.model_dump(by_alias=True, exclude_none=True)
+        for key in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+            assert key in dumped, f"{name} missing {key}"
+        assert (
+            dumped["readOnlyHint"],
+            dumped["destructiveHint"],
+            dumped["idempotentHint"],
+            dumped["openWorldHint"],
+        ) == values, f"unexpected annotations for {name}: {dumped}"
 
 
 def test_full_autonomous_agent_deploy_and_rollback(client: TestClient, tmp_path: Path) -> None:

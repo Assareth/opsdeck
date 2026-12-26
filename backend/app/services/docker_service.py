@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import os
 import threading
 import time
 from typing import Any
 
-import docker
-from docker.errors import DockerException, ImageNotFound, NotFound
+import requests
+from docker.errors import DockerException, NotFound
 
 from app.db import utc_now_iso
 from app.security import PROTECTED_CONTAINERS, redact_secrets
@@ -121,48 +122,121 @@ _MOCK_CONTAINERS: list[dict[str, Any]] = [
 ]
 
 
-def _get_docker_client() -> docker.DockerClient | None:
+def _docker_base_url() -> str | None:
+    host = os.environ.get("DOCKER_HOST", "").strip()
+    if host.startswith("tcp://"):
+        return "http://" + host[6:].rstrip("/")
+    if host.startswith("http://") or host.startswith("https://"):
+        return host.rstrip("/")
+    return None
+
+
+def _get_docker_client() -> requests.Session | None:
+    """Create a minimal HTTP session against the Docker API (no SDK inspect calls)."""
     if is_demo_mode():
         return None
+    base = _docker_base_url()
+    if not base:
+        return None
+    sess = requests.Session()
+    sess.base_url = base  # type: ignore[attr-defined]
     try:
-        client = docker.from_env(timeout=6)
-        client.ping()
-        return client
-    except Exception:
+        resp = sess.get(base + "/_ping", timeout=6)
+        if resp.status_code != 200:
+            sess.close()
+            return None
+        return sess
+    except requests.RequestException:
+        sess.close()
         return None
 
 
-def _format_ports(ports_dict: dict[str, Any] | None) -> list[str]:
-    if not ports_dict:
-        return []
-    formatted: list[str] = []
-    for container_port, bindings in ports_dict.items():
-        if bindings:
-            for b in bindings:
-                host_port = b.get("HostPort", "")
-                if host_port:
-                    formatted.append(f"{host_port}->{container_port}")
-        else:
-            formatted.append(container_port)
-    return formatted
+def _docker_request(sess: Any, method: str, path: str, params: dict[str, Any] | None = None, timeout: float = 6) -> requests.Response:
+    base = sess.base_url
+    try:
+        resp = sess.request(method, base + path, params=params, timeout=timeout)
+    except requests.RequestException as exc:
+        raise DockerException(str(exc)) from exc
+    if resp.status_code == 404:
+        raise NotFound(resp.text[:200])
+    if resp.status_code >= 400:
+        raise DockerException(f"Docker API {resp.status_code}: {resp.text[:200]}")
+    return resp
 
 
-def _read_container_stats(container: Any) -> tuple[float | None, float | None]:
-    if container.status != "running":
+def _raw_containers(sess: Any) -> list[dict[str, Any]]:
+    resp = _docker_request(sess, "GET", "/containers/json", params={"all": "1", "size": "0"})
+    return resp.json()
+
+
+def _match_container(raw_list: list[dict[str, Any]], container_id: str) -> dict[str, Any]:
+    ref = (container_id or "").strip()
+    for c in raw_list:
+        cid = str(c.get("Id") or "")
+        names = c.get("Names") or [""]
+        name = str(names[0] or "").lstrip("/")
+        if ref and (cid == ref or cid.startswith(ref) or name == ref):
+            return c
+    # Compose projects use the project name (mi9-<slug>) while containers are named mi9-<slug>-<service>-1.
+    for c in raw_list:
+        labels = c.get("Labels") or {}
+        if ref and labels.get("com.docker.compose.project") == ref:
+            return c
+    raise NotFound(f"No such container: {container_id}")
+
+
+def _format_container_ports(raw: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for p in raw.get("Ports") or []:
+        try:
+            priv = p.get("PrivatePort")
+            pub = p.get("PublicPort")
+            proto = p.get("Type") or "tcp"
+            if pub:
+                out.append(f"{pub}->{priv}/{proto}")
+            elif priv:
+                out.append(f"{priv}/{proto}")
+        except Exception:
+            continue
+    return out
+
+
+def _image_tags_map(sess: Any) -> dict[str, list[str]]:
+    try:
+        resp = _docker_request(sess, "GET", "/images/json")
+        out: dict[str, list[str]] = {}
+        for img in resp.json():
+            tags = list(img.get("RepoTags") or [])
+            if tags:
+                out[str(img.get("Id"))] = [str(t) for t in tags]
+        return out
+    except Exception:
+        return {}
+
+
+def _safe_image_tag(container: Any, attrs: dict[str, Any], image_tags: dict[str, list[str]] | None = None) -> str:
+    if image_tags:
+        for key in (attrs.get("ImageID"), attrs.get("Image")):
+            tags = image_tags.get(str(key))
+            if tags:
+                return str(tags[0])
+    return str(attrs.get("Image") or "unknown")
+
+
+def _read_container_stats(sess: Any, raw: dict[str, Any]) -> tuple[float | None, float | None]:
+    if str(raw.get("State") or "").lower() != "running":
         return 0.0, 0.0
     try:
-        stats = container.stats(stream=False)
+        cid = str(raw.get("Id"))
+        resp = _docker_request(sess, "GET", f"/containers/{cid}/stats", params={"stream": "false"}, timeout=8)
+        stats = resp.json()
         cpu_stats = stats.get("cpu_stats", {})
         precpu_stats = stats.get("precpu_stats", {})
         cpu_delta = (cpu_stats.get("cpu_usage", {}).get("total_usage", 0)) - (
             precpu_stats.get("cpu_usage", {}).get("total_usage", 0)
         )
-        system_delta = (cpu_stats.get("system_cpu_usage", 0)) - (
-            precpu_stats.get("system_cpu_usage", 0)
-        )
-        online_cpus = cpu_stats.get("online_cpus") or len(
-            cpu_stats.get("cpu_usage", {}).get("percpu_usage") or [1]
-        )
+        system_delta = (cpu_stats.get("system_cpu_usage", 0)) - (precpu_stats.get("system_cpu_usage", 0))
+        online_cpus = cpu_stats.get("online_cpus") or len(cpu_stats.get("cpu_usage", {}).get("percpu_usage") or [1])
         cpu_pct = (
             round((cpu_delta / system_delta) * online_cpus * 100.0, 2)
             if system_delta > 0 and cpu_delta >= 0
@@ -177,14 +251,21 @@ def _read_container_stats(container: Any) -> tuple[float | None, float | None]:
         return None, None
 
 
-def _safe_image_tag(container: Any, attrs: dict[str, Any]) -> str:
-    try:
-        tags = container.image.tags
-        if tags:
-            return str(tags[0])
-    except (ImageNotFound, DockerException, Exception):
-        pass
-    return str(attrs.get("Config", {}).get("Image") or "unknown")
+def _demux_docker_logs(data: bytes) -> bytes:
+    """Strip Docker multiplexed stream headers when present; return raw bytes otherwise."""
+    if not data or data[0] not in (0, 1, 2) or len(data) < 8:
+        return data
+    if data[1:4] != b"\x00\x00\x00":
+        return data
+    out = bytearray()
+    i = 0
+    while i + 8 <= len(data):
+        if data[i] not in (0, 1, 2) or data[i + 1:i + 4] != b"\x00\x00\x00":
+            return data
+        size = int.from_bytes(data[i + 4:i + 8], "big")
+        out += data[i + 8:i + 8 + size]
+        i += 8 + size
+    return bytes(out)
 
 
 def list_containers(include_stats: bool = True) -> dict[str, Any]:
@@ -195,8 +276,8 @@ def list_containers(include_stats: bool = True) -> dict[str, Any]:
             cached = _containers_cache.get(cache_key)
             if cached and (now - cached[0]) < _CONTAINERS_CACHE_TTL_S:
                 return dict(cached[1])
-    client = _get_docker_client()
-    if client is None:
+    sess = _get_docker_client()
+    if sess is None:
         if not is_demo_mode():
             return {"mode": "error", "error": "Docker daemon non raggiungibile", "containers": []}
         with _mock_lock:
@@ -204,39 +285,43 @@ def list_containers(include_stats: bool = True) -> dict[str, Any]:
             return {"mode": "demo", "error": None, "containers": items}
 
     try:
-        raw_list = client.containers.list(all=True)
+        raw_list = _raw_containers(sess)
+        image_tags = _image_tags_map(sess)
         stats_map: dict[str, tuple[float | None, float | None]] = {}
         if include_stats and raw_list:
             with ThreadPoolExecutor(max_workers=6) as pool:
-                futures = {c.short_id: pool.submit(_read_container_stats, c) for c in raw_list}
+                futures = {str(c.get("Id"))[:12]: pool.submit(_read_container_stats, sess, c) for c in raw_list}
                 for cid, fut in futures.items():
                     try:
-                        stats_map[cid] = fut.result(timeout=6.0)
+                        stats_map[cid] = fut.result(timeout=8.0)
                     except Exception:
                         stats_map[cid] = (None, None)
 
         containers = []
         for c in raw_list:
-            attrs = c.attrs or {}
-            state = attrs.get("State", {})
-            labels = c.labels or {}
-            ports = _format_ports(attrs.get("NetworkSettings", {}).get("Ports"))
+            attrs = c or {}
+            cid = str(attrs.get("Id") or "")
+            names = attrs.get("Names") or [""]
+            name = str(names[0] or "").lstrip("/")
+            state = attrs.get("State") or ""
+            status_txt = attrs.get("Status") or state
+            labels = attrs.get("Labels") or {}
             coolify_managed = any(k.startswith("coolify") for k in labels)
             mi9_managed = labels.get("mi9.managed") == "true"
-            cpu_pct, mem_mb = stats_map.get(c.short_id, (None, None))
+            cpu_pct, mem_mb = stats_map.get(cid[:12], (None, None))
             containers.append(
                 {
-                    "id": c.short_id,
-                    "name": c.name,
-                    "image": _safe_image_tag(c, attrs),
-                    "status": c.status,
-                    "state_text": state.get("Status", c.status),
-                    "ports": ports,
+                    "id": cid[:12],
+                    "name": name,
+                    "image": _safe_image_tag(None, attrs, image_tags),
+                    "status": str(state),
+                    "state_text": str(status_txt),
+                    "ports": _format_container_ports(attrs),
                     "cpu_percent": cpu_pct,
                     "mem_mb": mem_mb,
                     "coolify_managed": coolify_managed,
                     "mi9_managed": mi9_managed,
-                    "protected": c.name in PROTECTED_CONTAINERS,
+                    "protected": name in PROTECTED_CONTAINERS,
                 }
             )
         containers.sort(key=lambda x: (x["status"] != "running", x["name"]))
@@ -247,15 +332,15 @@ def list_containers(include_stats: bool = True) -> dict[str, Any]:
     except DockerException as exc:
         return {"mode": "error", "error": str(exc), "containers": []}
     finally:
-        client.close()
+        sess.close()
 
 
 def is_protected_container(container_id: str) -> bool:
     """Resolve container id or name and return True if it matches PROTECTED_CONTAINERS."""
     if container_id in PROTECTED_CONTAINERS:
         return True
-    client = _get_docker_client()
-    if client is None:
+    sess = _get_docker_client()
+    if sess is None:
         with _mock_lock:
             return any(
                 (c["id"] == container_id or c["name"] == container_id)
@@ -263,12 +348,13 @@ def is_protected_container(container_id: str) -> bool:
                 for c in _MOCK_CONTAINERS
             )
     try:
-        container = client.containers.get(container_id)
-        return container.name in PROTECTED_CONTAINERS
+        raw = _match_container(_raw_containers(sess), container_id)
+        name = str((raw.get("Names") or [""])[0] or "").lstrip("/")
+        return name in PROTECTED_CONTAINERS
     except Exception:
         return False
     finally:
-        client.close()
+        sess.close()
 
 
 def container_action(container_id: str, action: str, is_agent: bool = False) -> dict[str, Any]:
@@ -277,8 +363,8 @@ def container_action(container_id: str, action: str, is_agent: bool = False) -> 
     if is_agent and container_id in PROTECTED_CONTAINERS:
         raise PermissionError(f"Container protetto non accessibile agli agenti: {container_id}")
 
-    client = _get_docker_client()
-    if client is None:
+    sess = _get_docker_client()
+    if sess is None:
         if not is_demo_mode():
             raise RuntimeError("Docker daemon non raggiungibile")
         with _mock_lock:
@@ -310,46 +396,44 @@ def container_action(container_id: str, action: str, is_agent: bool = False) -> 
             raise KeyError(f"Container non trovato: {container_id}")
 
     try:
-        container = client.containers.get(container_id)
+        raw = _match_container(_raw_containers(sess), container_id)
+        cid = str(raw.get("Id"))
+        name = str((raw.get("Names") or [""])[0] or "").lstrip("/")
         if is_agent:
-            labels = container.labels or {}
-            if container.name in PROTECTED_CONTAINERS or labels.get("mi9.managed") != "true":
+            labels = raw.get("Labels") or {}
+            if name in PROTECTED_CONTAINERS or labels.get("mi9.managed") != "true":
                 raise PermissionError(
-                    f"Agente non autorizzato su container '{container.name}' (richiede label mi9.managed=true)"
+                    f"Agente non autorizzato su container '{name}' (richiede label mi9.managed=true)"
                 )
-        if action == "start":
-            container.start()
-        elif action == "stop":
-            container.stop(timeout=8)
-        elif action == "restart":
-            container.restart(timeout=8)
-        container.reload()
+        params = {"t": "8"} if action in {"stop", "restart"} else None
+        _docker_request(sess, "POST", f"/containers/{cid}/{action}", params=params, timeout=15)
+        fresh = _match_container(_raw_containers(sess), cid)
         return {
             "ok": True,
             "mode": "live",
             "container": {
-                "id": container.short_id,
-                "name": container.name,
-                "status": container.status,
+                "id": cid[:12],
+                "name": str((fresh.get("Names") or [""])[0] or "").lstrip("/"),
+                "status": str(fresh.get("State") or ""),
             },
         }
     except NotFound as exc:
         raise KeyError(f"Container non trovato: {container_id}") from exc
     finally:
-        client.close()
+        sess.close()
 
 
 def get_container_logs(container_id: str, tail: int = 120, is_agent: bool = False) -> dict[str, Any]:
     if is_agent and container_id in PROTECTED_CONTAINERS:
         raise PermissionError(f"Log container protetto non accessibili agli agenti: {container_id}")
-    client = _get_docker_client()
-    if client is None:
+    sess = _get_docker_client()
+    if sess is None:
         if not is_demo_mode():
             raise RuntimeError("Docker daemon non raggiungibile")
         with _mock_lock:
             for c in _MOCK_CONTAINERS:
                 if c["id"] == container_id or c["name"] == container_id:
-                    if is_agent and c["name"] in PROTECTED_CONTAINERS:
+                    if is_agent and (c["name"] in PROTECTED_CONTAINERS):
                         raise PermissionError(f"Log container protetto non accessibili agli agenti: {c['name']}")
                     return {
                         "id": c["id"],
@@ -360,20 +444,25 @@ def get_container_logs(container_id: str, tail: int = 120, is_agent: bool = Fals
             raise KeyError(f"Container non trovato: {container_id}")
 
     try:
-        container = client.containers.get(container_id)
+        raw = _match_container(_raw_containers(sess), container_id)
+        cid = str(raw.get("Id"))
+        name = str((raw.get("Names") or [""])[0] or "").lstrip("/")
         if is_agent:
-            labels = container.labels or {}
-            if container.name in PROTECTED_CONTAINERS or labels.get("mi9.managed") != "true":
-                raise PermissionError(f"Log container '{container.name}' non accessibili a token agente")
-        raw = container.logs(tail=tail, timestamps=False).decode("utf-8", errors="replace")
-        lines = [redact_secrets(line) for line in raw.splitlines() if line.strip()]
-        return {
-            "id": container.short_id,
-            "name": container.name,
-            "mode": "live",
-            "lines": lines,
-        }
+            labels = raw.get("Labels") or {}
+            if name in PROTECTED_CONTAINERS or labels.get("mi9.managed") != "true":
+                raise PermissionError(f"Log container '{name}' non accessibili a token agente")
+        resp = _docker_request(
+            sess,
+            "GET",
+            f"/containers/{cid}/logs",
+            params={"stdout": "1", "stderr": "1", "timestamps": "0", "tail": str(tail)},
+            timeout=10,
+        )
+        raw_bytes = _demux_docker_logs(resp.content)
+        text = raw_bytes.decode("utf-8", errors="replace")
+        lines = [redact_secrets(line) for line in text.splitlines() if line.strip()]
+        return {"id": cid[:12], "name": name, "mode": "live", "lines": lines}
     except NotFound as exc:
         raise KeyError(f"Container non trovato: {container_id}") from exc
     finally:
-        client.close()
+        sess.close()

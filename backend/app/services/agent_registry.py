@@ -24,6 +24,11 @@ def validate_slug(value: str) -> str:
     return clean
 
 
+def derive_project_slug(name: str) -> str:
+    derived = re.sub(r"[^a-zA-Z0-9_-]+", "-", (name or "").strip().lower()).strip("-") or f"proj-{uuid.uuid4().hex[:6]}"
+    return validate_slug(derived[:63])
+
+
 def list_projects() -> list[dict[str, Any]]:
     return store.list_projects()
 
@@ -35,8 +40,7 @@ def register_project(payload: dict[str, Any]) -> dict[str, Any]:
     if raw_slug:
         slug = validate_slug(raw_slug)
     else:
-        derived = re.sub(r"[^a-zA-Z0-9_-]+", "-", name.lower()).strip("-") or f"proj-{uuid.uuid4().hex[:6]}"
-        slug = validate_slug(derived[:63])
+        slug = derive_project_slug(name)
 
     proj_type = payload.get("type", "web")
     runtime = payload.get("runtime", "docker")
