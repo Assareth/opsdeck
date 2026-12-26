@@ -21,8 +21,12 @@ A centralized self-hosted control panel for managing any **24/7 home server, Min
   - Classifies every item into 5 clear states: **healthy** (green), **experiment** (blue), **degraded** (yellow), **error** (red), and **inactive** (gray), distinguishing completed `oneshot` units from failures.
   - Active HTTP health probes, live log drawer (`docker logs` / `journalctl`), and Step-Up protected start/stop/restart actions.
 - **Deploy & Gocker PaaS Integration**:
-  - Dedicated Gocker view (`/api/gocker/overview`) displaying live connection status, version, available drivers (`docker`, `compose`, `process`), managed apps, and direct access URLs.
-  - Legacy Coolify UI and startup API calls have been removed from the dashboard in favor of Gocker (backend demo endpoints remain dormant for backwards compatibility with legacy tests).
+  - Dedicated Gocker view (`/api/gocker/overview`) displaying live connection status, available drivers (`compose`, `docker`, `process`), managed apps, and direct access URLs; read/action calls fall back to SSH loopback when Gocker binds to `127.0.0.1`.
+  - Legacy Coolify UI and startup API calls have been removed from the dashboard in favor of Gocker (the live Coolify API client remains fail-closed when `COOLIFY_API_TOKEN` is not configured; legacy demo endpoints remain for tests).
+  - Docker and script deployments support versioned releases, healthchecks and automatic rollback. Preparation, dependency install, build and script execution run in the isolated `opsdeck-runner`; Docker builds/runs go through the isolated `opsdeck-deployer` and a two-frontend restricted socket proxy. The dashboard never mounts the Docker socket and never executes project code in production.
+- **Resource Isolation**:
+  - Script workloads run under Landlock ABI >= 6 with project-only filesystem access, per-workload memory limits (`RLIMIT_AS`/Node heap + RSS watchdog), CPU affinity ceiling and userspace CPU throttling.
+  - Docker workloads receive per-service memory/swap, CPU and PID limits, `no-new-privileges`, dropped dangerous capabilities, private project-local binds only and log rotation. Compose/Dockerfile inputs are re-validated by the deployer.
 - **Live Hardware Telemetry & Host Identity**:
   - Real-time WebSocket stream (`/ws/telemetry`) with duplicate-connection guards and clean reconnect backoff.
   - Reads host `/etc/os-release` and `/etc/hostname` via read-only mounts so the dashboard shows the real host OS and hostname rather than container metadata.
@@ -42,6 +46,7 @@ A centralized self-hosted control panel for managing any **24/7 home server, Min
   - Gracefully handles empty `/srv/projects` backups without firing spurious failures.
 - **Multi-Layer Security**:
   - `scrypt` password hashing, `HttpOnly` session cookies, CSRF and `Origin` validation, JWT revocation on logout, single-use **Step-Up** authorization for destructive operations, scoped revocable agent tokens with per-slug ACLs, and persistent **Audit Log**.
+  - Non-root runtime users for dashboard/runner/deployer, `cap_drop: ALL` on the application containers, no Docker socket in the dashboard, monitoring/deploy proxy separation on internal networks, runner-subnet rejection at the dashboard API, and Landlock isolation for project scripts.
 
 ## Screenshots
 
@@ -54,12 +59,22 @@ A centralized self-hosted control panel for managing any **24/7 home server, Min
 | ![Security and AI Agent Hub](docs/screenshots/security-agents.png) | ![Databases, Backups and Snapshots](docs/screenshots/backups.png) |
 
 ## Quick Start
-1. Copy `.env.example` to `.env` and configure unique secrets (`ADMIN_PASSWORD_HASH` / `SECRET_KEY` / `AGENT_API_KEY`) and optional `GOCKER_URL`, `GOCKER_API_TOKEN`, `GOCKER_PUBLIC_URL`.
+1. Copy `.env.example` to `.env` and configure unique secrets:
+   - `ADMIN_PASSWORD_HASH` (scrypt; when `.env` is read by Docker Compose, write each `$` as `$$`, e.g. `scrypt$$salt$$digest`) or a strong `ADMIN_PASSWORD` only for local development; `SECRET_KEY` (>= 32 random chars); `AGENT_API_KEY` is bootstrap-only and disabled by default (`ENABLE_BOOTSTRAP_AGENT_KEY=false`).
+   - Required service tokens: `OPSDECK_RUNNER_TOKEN` and `OPSDECK_DEPLOYER_TOKEN` (random 32+ chars; 64 hex characters are generated in the production deployment).
+   - Optional: `GOCKER_URL`, `GOCKER_API_TOKEN`, `GOCKER_PUBLIC_URL`, `COOLIFY_URL`, `COOLIFY_API_TOKEN`, Telegram alert settings.
+   - UID/GID variables default to `1000`; `/srv/projects` and `./data` must be writable by that UID/GID.
 2. Start or rebuild OpsDeck:
    ```bash
-   docker compose up -d --build
+   docker compose config -q
+   docker compose up -d --build --wait
    ```
+   The stack contains `mi9-dashboard`, `opsdeck-runner`, `opsdeck-deployer` and the restricted `mi9-docker-proxy`; see `docs/ARCHITECTURE.md` for the four isolated networks and execution boundaries. The image is built from `python:3.12-alpine`, Node 22 Alpine runtime and Docker CLI 29.10.2; Docker Compose v5.8.1 is rebuilt with Go 1.27.5 and patched modules. The build needs network access to Docker Hub, npm, PyPI, GitHub and the Go module proxy.
 3. Open `http://localhost:8088` (or your reverse-proxy / Tailscale HTTPS endpoint) and sign in.
+
+### Development fallback
+
+When `OPSDECK_RUNNER_URL` is empty (unit tests/development only), the dashboard falls back to local subprocess execution and local Docker CLI commands. Production deployments must configure both the runner and the deployer; live mode refuses to start with a runner but no deployer.
 
 ## Testing
 - **Backend (`pytest`)**:
@@ -73,8 +88,16 @@ A centralized self-hosted control panel for managing any **24/7 home server, Min
 
 ## Documentation & Utility Scripts
 - Architecture reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Installation, upgrade and post-reboot checks: [docs/INSTALLATION.md](docs/INSTALLATION.md)
+- API reference: [docs/API.md](docs/API.md)
+- CLI reference: [docs/CLI.md](docs/CLI.md)
+- Security model and residual risks: [docs/SECURITY.md](docs/SECURITY.md)
+- Troubleshooting: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+- Advisory analysis: [docs/SECURITY-ADVISORIES-2026-12-26.md](docs/SECURITY-ADVISORIES-2026-12-26.md)
+- Final audit: [docs/AUDIT-2026-12-26.md](docs/AUDIT-2026-12-26.md)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - AI agent operational playbook: [AGENTS.md](AGENTS.md)
 - MCP server documentation: [mcp_server/README.md](mcp_server/README.md)
 - Standalone CLI: [cli/mi9ctl.py](cli/mi9ctl.py) (`profile`, `doctor`, `push`, `rollback`)
 - Post-install diagnostics: `bash scripts/mi9_doctor.sh`
+- Post-reboot verification (after administrator reboot): `bash scripts/post_reboot_verify.sh`

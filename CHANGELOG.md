@@ -28,6 +28,42 @@ All notable changes to **OpsDeck** are documented in this file.
 - Live SSH WebSocket verified (`Connesso`, 6 touch shortcut keys present, bottom nav hidden in landscape).
 - Live deployment verified healthy on mini-PC (`mi9-dashboard`).
 
+## [Unreleased] — MCP compliance & security hardening (M8ven Trust Index)
+
+### Added
+- MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on all 13 tools, with per-tool rationale documented in `mcp_server/README.md`.
+- Backend regression tests for MCP annotations, compose path/privilege validation, agent project-log isolation and redaction, SSRF health URL ranges, audit-log redaction, and MCP client secret exclusion/limits.
+
+### Security
+- **Compose validation hardened**: blocks relative/absolute/host bind mounts outside the project, `${VAR}` interpolation in path/port/namespace fields, remote build contexts, `env_file`/`secrets`/`configs` host paths outside the project, top-level bind `driver_opts`, reserved host ports, `network_mode`/`pid`/`ipc`/`uts`/`cgroup` host or container namespaces, `volumes_from`, `extends`, `include`, and unsafe `security_opt` values.
+- **Agent isolation**: scoped agent tokens now enforce slug ACL even when `slug` is omitted at registration; cannot register protected/foreign Docker containers, paths or commands outside their slug directory; project log access blocks protected/foreign containers and redacts sensitive project `.env` values (keys matching secret/token/password/api-key/credential/auth/private).
+- **API/audit hygiene**: centralized audit-log redaction, MCP client error redaction and `MI9_URL` validation, stricter secret exclusions and file/size limits in MCP uploads, stricter health_url SSRF filtering (Docker bridge range only, single-label internal hosts, platform control ports reserved, declared project ports required), redacted Gocker error details, bounded `.env` variable count/key/value lengths.
+- Bootstrap agent key (`AGENT_API_KEY`) is now disabled by default (`ENABLE_BOOTSTRAP_AGENT_KEY=false`); production/test opt-in is explicit, scoped revocable tokens are the default path. `.env.example` documents this.
+
+
+### Added (source-available licensing drafts & isolated runtime)
+- Draft legal documents (not yet published; pending legal review): `LICENSE` (OpsDeck Source-Available Personal License 1.0, no patent license granted, all patent rights reserved, no automatic conversion), `COMMERCIAL-LICENSE.md`, `CLA.md`, `THIRD_PARTY_NOTICES.md`; `frontend/package.json` license set to `SEE LICENSE IN LICENSE`.
+- Isolated `opsdeck-runner` service (`backend/app/runner_service.py`): authenticated internal API, dedicated container/network, non-root UID, read-only rootfs, `cap_drop: ALL`, `no-new-privileges`, tmpfs logs, no SSH keys/Docker socket/host proc/sys mounts, Landlock workload isolation, workload memory limits (`RLIMIT_AS`/Node heap + RSS watchdog) and CPU quota via affinity + userspace throttling.
+- Runner job API (`POST /jobs/run`) and loopback probe API (`POST /probe`): Python venv/pip, npm install/build and project tree copies execute in the runner sandbox; script healthchecks are probed from the runner network namespace.
+- Isolated `opsdeck-deployer` service (`backend/app/deployer_service.py`, `services/compose_guard.py`): non-root, read-only rootfs, no Docker socket mount, authenticated internal API, re-validates compose files/Dockerfiles, enforces selective capability drop/no-new-privileges/memory/swap/CPU/PID limits and serializes Docker operations. Dashboard no longer executes Docker CLI commands in production.
+- Two-frontend Docker socket proxy (`docker-socket-proxy/haproxy.cfg.template`): monitoring-only frontend (`172.28.0.2:2375`, dashboard) and deploy-only frontend (`172.29.0.2:2375`, deployer) on separate internal networks; compose containers are matched by `com.docker.compose.project` for logs/control.
+- `OPSDECK_DEPLOYER_URL`/`OPSDECK_DEPLOYER_TOKEN` configuration with fail-closed live validation; dashboard blocks requests from the runner subnet (`OPSDECK_RUNNER_SUBNET`).
+- Gocker loopback fallback now covers both overview and app actions; the Gocker token is passed over SSH stdin instead of process arguments.
+- `.env.example` documents hash escaping (`$$` in Compose env files), runner/deployer tokens and runner subnet.
+- Orchestrator supports remote runner (`OPSDECK_RUNNER_URL`/`OPSDECK_RUNNER_TOKEN`, fail-closed validation in live mode) with local fallback for dev/tests.
+- `scripts/migrate_agent_tokens.py` and `docs/AGENT_TOKEN_MIGRATION.md` for migrating clients from legacy bootstrap key to scoped revocable tokens.
+- `.gitleaks.toml` allowlist for test fixtures.
+- Dockerfile migrated from Debian slim to `python:3.12-alpine` (digest pinned) with `apk upgrade --no-cache`, Node 22.24.0 Alpine runtime, Docker CLI 29.10.2 (digest pinned) and Docker Compose v5.8.1 rebuilt from upstream source with Go 1.27.5 + patched Go modules; healthchecks use Python; pip pinned to 26.3.1 with ensurepip bundled wheel removed; psutil 7.2.2 and requests 2.34.2 pinned; project venvs use `--without-pip --system-site-packages`. Image size reduced from ~615 MB to ~523 MB; OSV image advisories reduced from 131 unique to 1 residual Windows-only advisory (see `docs/SECURITY-ADVISORIES-2026-12-26.md`).
+- Removed unused imports/dead assignments across backend modules; `requests` declared as a direct dependency.
+- SBOM/license package completed: updated image/frontend SBOMs, inventory, upstream notices for npm packages without bundled license files, Node.js/Docker CLI/proxy/HAProxy notices.
+
+### Security dependency upgrades (OSV-Scanner)
+- Upgraded vulnerable Python dependencies: FastAPI 0.115.6→0.168.5, Starlette transitive→1.11.2, PyJWT 2.10.1→2.15.1, asyncssh 2.19.0→2.25.0, cryptography 44.0.0→51.0.1, python-multipart 0.0.20→0.37.0, pytest 8.3.4→9.2.0.
+
+### Fixed
+- Async test no longer skipped (decorator restored); full suite now runs all tests including async Ollama error test.
+- Semgrep findings resolved (owner-only permissions on runner log dir and extracted executables).
+
 ## [2026-12-25] — Gocker Integration, Unified Service Discovery & UX Overhaul
 
 ### Added
