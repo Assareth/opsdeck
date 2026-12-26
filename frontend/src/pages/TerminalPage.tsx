@@ -59,11 +59,13 @@ function TerminalPane({
     let resizeTimer: number | null = null;
     let ws: WebSocket | null = null;
 
+    const isCompact = typeof window !== "undefined" && window.innerWidth < 480;
     const term = new XTerm({
       cursorBlink: true,
-      fontFamily: "JetBrains Mono, SF Mono, ui-monospace, monospace",
-      fontSize: 13,
-      lineHeight: 1.35,
+      fontFamily:
+        '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+      fontSize: isCompact ? 11 : 13,
+      lineHeight: isCompact ? 1.25 : 1.35,
       theme: {
         background: "#07090f",
         foreground: "#e4e4e7",
@@ -181,7 +183,7 @@ function TerminalPane({
 
   return (
     <div
-      className={`h-[420px] sm:h-[520px] lg:h-[calc(100vh-290px)] min-h-[420px] max-h-[760px] w-full p-3 bg-[#07090f] ${active ? "block" : "hidden"}`}
+      className={`h-[calc(100dvh-420px)] sm:h-[520px] lg:h-[calc(100vh-290px)] min-h-[210px] max-h-[760px] w-full p-2 sm:p-3 bg-[#07090f] ${active ? "block" : "hidden"}`}
     >
       <div ref={containerRef} className="h-full w-full overflow-hidden" />
     </div>
@@ -343,72 +345,74 @@ export function TerminalPage({
   const selectedObj = profiles.find((p) => p.id === selectedProfile);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4 min-w-0">
       {/* SSH Profile & Quick Commands Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full glass-inner">
-            <Server className="w-3.5 h-3.5 text-sky-400" />
+      <div className="glass-panel rounded-[22px] p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 text-xs min-w-0 w-full lg:w-auto">
+          <div className="flex items-center gap-2 px-3 py-2 sm:py-1.5 rounded-full glass-inner w-full sm:w-auto min-w-0 max-w-full min-h-[44px] sm:min-h-0">
+            <Server className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <select
               aria-label="Profilo SSH"
               value={selectedProfile}
               onChange={(e) => setSelectedProfile(e.target.value)}
-              className="bg-transparent text-xs text-zinc-100 focus:outline-none"
+              className="bg-transparent text-xs text-zinc-100 focus:outline-none w-full min-w-0 max-w-full truncate min-h-[36px] sm:min-h-0"
             >
               <option value="" className="bg-zinc-900">
                 Shell Locale / Preview
               </option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id} className="bg-zinc-900">
-                  {p.name} ({p.username}@{p.host}:{p.port})
+                  {p.name} ({p.username}@{p.host})
                 </option>
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            data-testid="new-terminal-session-btn"
-            onClick={addSession}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-cta font-medium"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nuova Sessione</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill"
-          >
-            <span>+ Profilo SSH</span>
-          </button>
-          {selectedObj && (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={testingSsh}
-              onClick={() => void testSelectedSsh()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill disabled:opacity-50"
+              data-testid="new-terminal-session-btn"
+              onClick={addSession}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-full glass-cta font-medium min-h-[38px] sm:min-h-0"
             >
-              <span>{testingSsh ? "Test SSH..." : "Testa SSH"}</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuova Sessione</span>
             </button>
-          )}
-          {selectedObj && selectedObj.source !== "env" && (
             <button
               type="button"
-              aria-label="Elimina profilo SSH selezionato"
-              onClick={() => setDeleteTargetId(selectedObj.id)}
-              className="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300"
-              title="Elimina profilo selezionato"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[38px] sm:min-h-0"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <span>+ Profilo</span>
             </button>
-          )}
+            {selectedObj && (
+              <button
+                type="button"
+                disabled={testingSsh}
+                onClick={() => void testSelectedSsh()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill disabled:opacity-50 min-h-[38px] sm:min-h-0"
+              >
+                <span>{testingSsh ? "Test..." : "Testa SSH"}</span>
+              </button>
+            )}
+            {selectedObj && selectedObj.source !== "env" && (
+              <button
+                type="button"
+                aria-label="Elimina profilo SSH selezionato"
+                onClick={() => setDeleteTargetId(selectedObj.id)}
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300 flex items-center justify-center"
+                title="Elimina profilo selezionato"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs shrink-0">
           <button
             type="button"
             onClick={() => quickCmdRef.current?.("__CLEAR__")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[38px] sm:min-h-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Pulisci</span>
@@ -416,7 +420,7 @@ export function TerminalPage({
           <button
             type="button"
             onClick={reconnectActive}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[38px] sm:min-h-0"
           >
             <RotateCw className="w-3.5 h-3.5" />
             <span>Riconnetti</span>
@@ -424,14 +428,14 @@ export function TerminalPage({
         </div>
       </div>
 
-      {/* Quick Command Pills */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Quick Command Pills (Single-row scroll on mobile) */}
+      <div className="tablist-scroll pb-0.5">
         {QUICK_COMMANDS.map((q) => (
           <button
             key={q.label}
             type="button"
             onClick={() => quickCmdRef.current?.(q.cmd)}
-            className="px-3 py-1 rounded-full glass-pill text-xs font-mono text-zinc-300"
+            className="shrink-0 px-3.5 py-2 sm:py-1 rounded-full glass-pill text-xs font-mono text-zinc-300 min-h-[44px] sm:min-h-0"
           >
             {q.label}
           </button>
@@ -439,10 +443,10 @@ export function TerminalPage({
       </div>
 
       {/* Multi-Tab Frosted Glass Terminal Window */}
-      <div className="glass-panel rounded-[24px] overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-white/10 bg-white/[0.03] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3 overflow-x-auto max-w-full">
-            <div className="flex items-center gap-1.5 shrink-0">
+      <div className="glass-panel rounded-[22px] sm:rounded-[24px] overflow-hidden min-w-0">
+        <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-white/10 bg-white/[0.03] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto max-w-full min-w-0">
+            <div className="hidden sm:flex items-center gap-1.5 shrink-0">
               <span className="w-3 h-3 rounded-full bg-rose-400/80" />
               <span className="w-3 h-3 rounded-full bg-amber-400/80" />
               <span className="w-3 h-3 rounded-full bg-emerald-400/80" />
@@ -453,7 +457,7 @@ export function TerminalPage({
                 return (
                   <div
                     key={s.id}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono border ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono border shrink-0 ${
                       isAct
                         ? "glass-nav-active text-white"
                         : "border-transparent text-zinc-400 hover:text-zinc-200"
@@ -487,7 +491,7 @@ export function TerminalPage({
 
           <span
             data-testid="terminal-status"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-mono shrink-0 ${
               activeConnected
                 ? "bg-emerald-500/15 text-emerald-300"
                 : "bg-zinc-500/20 text-zinc-400"
@@ -511,6 +515,31 @@ export function TerminalPage({
             quickCmdRef={quickCmdRef}
           />
         ))}
+
+        {/* Touch Shortcut Keys Bar (mobile only — essential for SSH on phones) */}
+        <div
+          className="md:hidden px-2 py-2 border-t border-white/10 bg-black/40 grid grid-cols-6 gap-1.5 text-[11px] font-mono"
+          role="group"
+          aria-label="Tasti rapidi terminale touch"
+        >
+          {[
+            { label: "Ctrl+C", seq: "\x03" },
+            { label: "Tab", seq: "\t" },
+            { label: "Esc", seq: "\x1b" },
+            { label: "↑", seq: "\x1b[A" },
+            { label: "↓", seq: "\x1b[B" },
+            { label: "↵", seq: "\r" },
+          ].map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              onClick={() => quickCmdRef.current?.(k.seq)}
+              className="py-2 rounded-xl glass-pill text-zinc-200 font-semibold min-h-[38px] active:bg-white/20"
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Add SSH Profile Modal */}
@@ -522,7 +551,7 @@ export function TerminalPage({
           aria-label="Nuovo Profilo SSH"
         >
           <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={() => setModalOpen(false)} />
-          <form onSubmit={createProfile} className="relative z-10 w-full max-w-md rounded-[26px] glass-modal p-6 space-y-4">
+          <form onSubmit={createProfile} className="relative z-10 w-full max-w-md rounded-[26px] glass-modal p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">Nuovo Profilo SSH (cifrato a riposo)</h3>
               <button

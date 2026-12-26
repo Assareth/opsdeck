@@ -2,6 +2,32 @@
 
 All notable changes to **OpsDeck** are documented in this file.
 
+## [Unreleased] — Mobile-Responsive UI Redesign
+
+### Added
+- **Bottom navigation bar on mobile (`< 1024px`)** with one-hand thumb-zone access to `Home`, `Servizi` (with live badge count), `Docker`, `SSH`, and `Altro` (opens the full collapsible drawer). Automatically hidden on short landscape screens (`max-height: 460px`).
+- **iOS/Android viewport & safe-area polish**: `viewport-fit=cover`, `theme-color`, `apple-mobile-web-app-capable`, `env(safe-area-inset-*)` padding, `100dvh` drawers/modals, `touch-action: manipulation`, and `16px` mobile input font sizing to prevent iOS Safari auto-zoom.
+- **Touch shortcut bar in SSH Terminal (`< md`)**: quick buttons for `Ctrl+C`, `Tab`, `Esc`, `↑`, `↓`, and `Enter`.
+- **Reusable `.responsive-card-table` CSS** turning data tables into scannable stacked cards on narrow viewports (`< 680px` container width) without losing any column or action.
+
+### Changed
+- **Navigation shell (`Layout.tsx`)**: replaced the 3 stacked mobile bars (header + chip strip + breadcrumb) with a single compact sticky header (`>= 40px` touch targets) + slide-over drawer + bottom nav bar; desktop layout (`>= 1024px`) preserved unchanged.
+- **Toast positioning (`App.tsx`)**: lifted to `bottom-24` on mobile so notifications never collide with the bottom nav bar.
+- **All pages optimized for 320–480px**:
+  - `OverviewPage`: 2×2 KPI grid above the fold, full-width primary CTA + 2-column secondary actions, clean Recharts axis ticks/margins (`width={40}`, `minTickGap={28}`).
+  - `ServicesCenterPage`: 3-column mobile KPI grid, touch-friendly action buttons, and proper `.glass-input` styling (fixed previously unstyled white search box).
+  - `DockerPage`, `ProcessesPage`, `FileManagerPage`, `StorageOpsPage`, `SecurityAgentsPage`: converted tables to stacked mobile cards with full-width/flex action bars; horizontally scrollable filter/MCP tab strips.
+  - `TerminalPage`: fixed SSH profile `<select>` horizontal overflow (`+167px` @320px / `+97px` @390px → `0px`), single-row scrollable quick commands, dynamic `100dvh` height, compact mobile font size (`11px`).
+  - `CoolifyProjectsPage`, `HardwarePage`, `WorkloadsPage`: mobile-friendly grids, wrapping key/value rows, and `max-h-[90dvh]` scrollable modals.
+- **Mobile GPU performance**: lighter `backdrop-filter` blur on `<= 640px` screens (disabled on nested `.glass-inner` cards) to keep scrolling smooth and RAM/CPU usage low.
+
+### Verified
+- `tsc && vite build` passed (zero errors, zero new dependencies, CSS `7.77 kB` gzip).
+- `vitest run src`: 7/7 tests passed.
+- Playwright multi-viewport audit across 10 pages, 8 viewports (`320, 360, 390, 412, 430, 768, 1024, 1920`), landscape (`844×390`, `667×375`), and virtual-keyboard height (`390×480`): `0` JS errors, `0` portrait horizontal overflow hits (down from `3`), small touch targets reduced from `425` to `73` (`gocker=0`, `docker=0`, `processes=0`, `overview=1`; remaining are mostly `16×16` checkboxes inside `≥44px` `<label>` rows). Note: `docker` showed a minor `+5px` horizontal overflow only in `667×375` landscape.
+- Live SSH WebSocket verified (`Connesso`, 6 touch shortcut keys present, bottom nav hidden in landscape).
+- Live deployment verified healthy on mini-PC (`mi9-dashboard`).
+
 ## [2026-12-25] — Gocker Integration, Unified Service Discovery & UX Overhaul
 
 ### Added

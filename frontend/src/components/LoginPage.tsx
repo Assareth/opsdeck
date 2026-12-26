@@ -27,8 +27,8 @@ export function LoginPage({ onSuccess }: { onSuccess: (session: AuthSession) => 
   }
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 overflow-hidden">
-      <div className="relative z-10 w-full max-w-sm rounded-[28px] glass-modal p-7 space-y-6">
+    <div className="relative min-h-[100dvh] flex items-center justify-center p-4 overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <div className="relative z-10 w-full max-w-sm rounded-[28px] glass-modal p-6 sm:p-7 space-y-6">
         <div className="flex items-center gap-3.5">
           <div
             className="w-11 h-11 rounded-2xl flex items-center justify-center font-mono text-sm font-semibold border border-white/25"

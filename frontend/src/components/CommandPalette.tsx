@@ -65,14 +65,14 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[max(1rem,env(safe-area-inset-top))] sm:pt-24 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Ricerca rapida comandi"
       data-testid="command-palette"
     >
       <div className="fixed inset-0 bg-black/55 backdrop-blur-md" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg rounded-[24px] glass-modal overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg rounded-[24px] glass-modal overflow-hidden max-h-[82dvh] flex flex-col">
         <div className="flex items-center gap-2.5 px-5 py-3.5 border-b border-white/10">
           <Search className="w-4 h-4 text-zinc-400" />
           <input

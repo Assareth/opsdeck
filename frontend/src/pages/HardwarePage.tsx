@@ -160,9 +160,9 @@ export function HardwarePage({ onToast }: { onToast: (msg: string) => void }) {
             </div>
             <div className="divide-y divide-white/10 text-xs">
               {rows.map((r) => (
-                <div key={r.component} className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-zinc-400">{r.component}</span>
-                  <span className="font-mono text-right text-zinc-100">{r.spec}</span>
+                <div key={r.component} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-3 min-w-0">
+                  <span className="text-zinc-400 text-[11px] sm:text-xs">{r.component}</span>
+                  <span className="font-mono sm:text-right text-zinc-100 break-words min-w-0">{r.spec}</span>
                 </div>
               ))}
             </div>
@@ -191,7 +191,7 @@ export function HardwarePage({ onToast }: { onToast: (msg: string) => void }) {
               type="button"
               disabled={doctorLoading}
               onClick={() => void refreshDoctor()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-pill text-xs disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-1.5 rounded-full glass-pill text-xs disabled:opacity-50 min-h-[44px] sm:min-h-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${doctorLoading ? "animate-spin" : ""}`} />
               <span>Riesegui Check</span>
@@ -240,12 +240,12 @@ export function HardwarePage({ onToast }: { onToast: (msg: string) => void }) {
           <div className="space-y-2.5">
             {data.checklist.map((item) => (
               <div key={item.id} className="p-3.5 rounded-2xl glass-inner space-y-2">
-                <label className="flex items-start gap-3 cursor-pointer">
+                <label className="flex items-start gap-3 cursor-pointer min-h-[44px] py-1">
                   <input
                     type="checkbox"
                     checked={item.verified}
                     onChange={(e) => handleVerifiedChange(item.id, e.target.checked, item.notes)}
-                    className="mt-0.5 accent-sky-400"
+                    className="mt-0.5 w-4 h-4 accent-sky-400 shrink-0"
                   />
                   <div>
                     <div
@@ -264,7 +264,7 @@ export function HardwarePage({ onToast }: { onToast: (msg: string) => void }) {
                   value={item.notes}
                   onChange={(e) => handleNotesChange(item.id, item.verified, e.target.value)}
                   placeholder="Valore rilevato (es. DDR5 5600 MT/s, Dual 2.5 GbE...)"
-                  className="w-full px-3 py-1.5 text-xs rounded-xl glass-inner text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+                  className="w-full px-3 py-2.5 sm:py-1.5 text-xs rounded-xl glass-inner text-zinc-100 min-h-[44px] sm:min-h-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
                 />
               </div>
             ))}

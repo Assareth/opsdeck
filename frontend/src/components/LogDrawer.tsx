@@ -57,44 +57,44 @@ export function LogDrawer({
         className="fixed inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-xl glass-modal sm:rounded-[24px] flex flex-col h-full overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-full glass-inner flex items-center justify-center text-sky-400">
+      <div className="relative z-10 w-full max-w-xl glass-modal sm:rounded-[24px] flex flex-col h-[100dvh] sm:h-full overflow-hidden pb-[env(safe-area-inset-bottom)]">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-4 pb-3.5 border-b border-white/10">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-full glass-inner flex items-center justify-center text-sky-400 shrink-0">
               <Terminal className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs text-zinc-400">Stream stdout / stderr</div>
+              <div className="text-[11px] sm:text-xs text-zinc-400">Stream stdout / stderr</div>
               <div className="text-sm font-semibold font-mono truncate">{title}</div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {onRefresh && (
               <button
                 type="button"
                 aria-label="Aggiorna log"
                 onClick={onRefresh}
-                className="p-2 rounded-full glass-pill text-zinc-300"
+                className="w-10 h-10 sm:w-8 sm:h-8 rounded-full glass-pill text-zinc-300 flex items-center justify-center"
                 title="Aggiorna log"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             )}
             <button
               type="button"
               onClick={() => void copyAll()}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full glass-pill"
+              className="inline-flex items-center gap-1.5 text-xs px-3 h-10 sm:h-8 rounded-full glass-pill"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Copiato" : "Copia"}</span>
+              <span className="hidden sm:inline">{copied ? "Copiato" : "Copia"}</span>
             </button>
             <button
               type="button"
               aria-label="Chiudi log"
               onClick={onClose}
-              className="p-2 rounded-full glass-pill"
+              className="w-10 h-10 sm:w-8 sm:h-8 rounded-full glass-pill flex items-center justify-center"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
         </div>

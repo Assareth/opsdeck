@@ -250,15 +250,15 @@ export function StorageOpsPage({
               type="button"
               data-testid="new-backup-btn"
               onClick={() => setBkpModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-cta text-xs font-medium"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-1.5 rounded-full glass-cta text-xs font-medium min-h-[44px] sm:min-h-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Nuovo Backup</span>
             </button>
           )}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="responsive-table-wrap p-2.5 sm:p-0">
+          <table className="responsive-card-table w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/10 text-zinc-400">
                 <th className="py-3 px-5 font-medium">Job</th>
@@ -277,31 +277,31 @@ export function StorageOpsPage({
               ) : (
                 ops.backups.map((b) => (
                   <tr key={b.id}>
-                    <td className="py-3.5 px-5">
+                    <td data-label="Job" className="py-3.5 px-5">
                       <div className="font-medium">{b.name}</div>
                       <div className="text-xs text-zinc-400">{b.database_type}</div>
                     </td>
-                    <td className="py-3.5 px-4 text-zinc-400">{b.schedule}</td>
-                    <td className="py-3.5 px-4 font-mono tabular-nums">
+                    <td data-label="Pianificazione" className="py-3.5 px-4 text-zinc-400">{b.schedule}</td>
+                    <td data-label="Ultimo Run" className="py-3.5 px-4 font-mono tabular-nums">
                       {b.last_run ? b.last_run.slice(0, 19).replace("T", " ") : "Mai"} · {b.last_size_mb} MB
                     </td>
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td data-card-actions="" className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <div className="flex flex-wrap sm:inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={runningJobId === b.id}
                           onClick={() => void handleRun(b.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill disabled:opacity-50"
+                          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill disabled:opacity-50 min-h-[38px] sm:min-h-0"
                         >
-                          <Play className="w-3 h-3" />
+                          <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           <span>{runningJobId === b.id ? "In corso..." : "Esegui"}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmRestoreJob({ id: b.id, name: b.name })}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-amber-200"
+                          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill text-amber-200 min-h-[38px] sm:min-h-0"
                         >
-                          <RotateCcw className="w-3 h-3" />
+                          <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           <span>Ripristina</span>
                         </button>
                         {onDeleteBackup && (
@@ -309,9 +309,9 @@ export function StorageOpsPage({
                             type="button"
                             aria-label={`Elimina backup ${b.name}`}
                             onClick={() => setConfirmDeleteJob({ id: b.id, name: b.name })}
-                            className="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300"
+                            className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300 flex items-center justify-center shrink-0"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         )}
                       </div>
@@ -340,7 +340,7 @@ export function StorageOpsPage({
               type="button"
               disabled={creatingSnap}
               onClick={() => void handleCreatePlatformSnapshot()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-cta text-xs font-medium disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full glass-cta text-xs font-medium disabled:opacity-50 min-h-[44px] sm:min-h-0"
             >
               <HardDriveDownload className="w-3.5 h-3.5" />
               <span>{creatingSnap ? "Salvataggio..." : "Crea Snapshot Ora"}</span>
@@ -380,7 +380,7 @@ export function StorageOpsPage({
           <button
             type="button"
             onClick={() => setLinkModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-pill text-xs"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-1.5 rounded-full glass-pill text-xs min-h-[44px] sm:min-h-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Aggiungi Link</span>
@@ -409,25 +409,25 @@ export function StorageOpsPage({
                       <div className="text-xs text-zinc-400 font-mono truncate">{l.url}</div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
                     {href && (
                       <a
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`Apri ${l.name}`}
-                        className="p-1.5 rounded-full glass-pill text-zinc-300"
+                        className="w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill text-zinc-300 flex items-center justify-center"
                       >
-                        <ExternalLink className="w-3 h-3" />
+                        <ExternalLink className="w-4 h-4 sm:w-3 sm:h-3" />
                       </a>
                     )}
                     <button
                       type="button"
                       aria-label={`Elimina link ${l.name}`}
                       onClick={() => setConfirmDeleteLink({ id: l.id, name: l.name })}
-                      className="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300"
+                      className="w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300 flex items-center justify-center"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-4 h-4 sm:w-3 sm:h-3" />
                     </button>
                   </div>
                 </div>
@@ -505,7 +505,7 @@ export function StorageOpsPage({
           <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={() => setLinkModal(false)} />
           <form
             onSubmit={submitLink}
-            className="relative z-10 w-full max-w-sm rounded-[26px] glass-modal p-6 space-y-4"
+            className="relative z-10 w-full max-w-sm rounded-[26px] glass-modal p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">Nuovo Quick Link</h3>
@@ -575,7 +575,7 @@ export function StorageOpsPage({
           <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={() => setBkpModal(false)} />
           <form
             onSubmit={submitBackupJob}
-            className="relative z-10 w-full max-w-sm rounded-[26px] glass-modal p-6 space-y-4"
+            className="relative z-10 w-full max-w-sm rounded-[26px] glass-modal p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">Nuovo Job di Backup</h3>

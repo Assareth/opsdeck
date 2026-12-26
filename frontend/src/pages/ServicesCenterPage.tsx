@@ -141,7 +141,7 @@ export function ServicesCenterPage({
             type="button"
             onClick={() => void onRefresh(true)}
             disabled={loading}
-            className="glass-pill px-3.5 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 min-h-[36px]"
+            className="glass-pill px-4 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Aggiorna</span>
@@ -149,7 +149,7 @@ export function ServicesCenterPage({
         </div>
 
         {/* 5-state KPI strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5">
           {[
             { id: "" as const, label: "Totale", val: sum.total, color: "#e4e4e7" },
             { id: "healthy" as const, label: "Attivi", val: sum.healthy, color: "#34d399" },
@@ -165,12 +165,12 @@ export function ServicesCenterPage({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStateFilter(active && k.id !== "" ? "" : k.id)}
-                className={`text-left rounded-2xl px-3.5 py-2.5 border transition ${
+                className={`text-left rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 border transition min-h-[54px] ${
                   active ? "glass-nav-active border-white/25" : "glass-inner border-white/10 hover:border-white/20"
                 }`}
               >
-                <div className="text-[11px] text-zinc-400">{k.label}</div>
-                <div className="text-xl font-semibold tabular-nums mt-0.5" style={{ color: k.color }}>
+                <div className="text-[10px] sm:text-[11px] text-zinc-400 truncate">{k.label}</div>
+                <div className="text-lg sm:text-xl font-semibold tabular-nums mt-0.5" style={{ color: k.color }}>
                   {k.val}
                 </div>
               </button>
@@ -203,7 +203,7 @@ export function ServicesCenterPage({
               type="button"
               aria-pressed={category === ""}
               onClick={() => setCategory("")}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition min-h-[32px] ${
+              className={`shrink-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-medium border transition min-h-[44px] sm:min-h-[32px] ${
                 category === "" ? "glass-nav-active text-white" : "glass-pill text-zinc-300"
               }`}
             >
@@ -217,7 +217,7 @@ export function ServicesCenterPage({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setCategory(selected ? "" : c.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition min-h-[32px] ${
+                  className={`shrink-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-medium border transition min-h-[44px] sm:min-h-[32px] ${
                     selected ? "glass-nav-active text-white" : "glass-pill text-zinc-300"
                   }`}
                 >
@@ -228,14 +228,14 @@ export function ServicesCenterPage({
           </div>
 
           <div className="relative w-full md:w-64 shrink-0">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cerca servizio, porta, PID..."
               aria-label="Cerca servizio, porta o PID"
-              className="w-full glass-input rounded-full pl-8 pr-3 py-1.5 text-xs"
+              className="w-full glass-input rounded-full pl-10 sm:pl-8 pr-3 py-2.5 sm:py-1.5 text-xs min-h-[44px] sm:min-h-0"
             />
           </div>
         </div>
@@ -341,8 +341,8 @@ export function ServicesCenterPage({
                         </div>
                       </td>
 
-                      <td data-label="Azioni" className="py-3 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      <td data-card-actions="" className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="flex flex-wrap sm:inline-flex justify-start sm:justify-end gap-1.5">
                           {(svc.source === "docker" ||
                             svc.source === "systemd_user" ||
                             svc.source === "systemd_system") && (
@@ -350,9 +350,9 @@ export function ServicesCenterPage({
                               type="button"
                               aria-label={`Apri log di ${svc.display_name}`}
                               onClick={() => void openLogs(svc)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-pill min-h-[30px]"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[36px] sm:min-h-[30px]"
                             >
-                              <Terminal className="w-3 h-3" />
+                              <Terminal className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>Log</span>
                             </button>
                           )}
@@ -362,9 +362,9 @@ export function ServicesCenterPage({
                               disabled={isBusy}
                               aria-label={`Avvia ${svc.display_name}`}
                               onClick={() => void runAction(svc, "start")}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-pill min-h-[30px]"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[36px] sm:min-h-[30px]"
                             >
-                              <Play className="w-3 h-3" />
+                              <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>Avvia</span>
                             </button>
                           )}
@@ -374,9 +374,9 @@ export function ServicesCenterPage({
                               disabled={isBusy}
                               aria-label={`Riavvia ${svc.display_name}`}
                               onClick={() => setConfirmTarget({ svc, action: "restart" })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-pill min-h-[30px]"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[36px] sm:min-h-[30px]"
                             >
-                              <RotateCw className="w-3 h-3" />
+                              <RotateCw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>Riavvia</span>
                             </button>
                           )}
@@ -386,9 +386,9 @@ export function ServicesCenterPage({
                               disabled={isBusy}
                               aria-label={`Ferma ${svc.display_name}`}
                               onClick={() => setConfirmTarget({ svc, action: "stop" })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-pill min-h-[30px]"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[36px] sm:min-h-[30px]"
                             >
-                              <Square className="w-3 h-3" />
+                              <Square className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>Ferma</span>
                             </button>
                           )}

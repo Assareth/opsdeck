@@ -737,7 +737,7 @@ export function App() {
           role="status"
           aria-live="polite"
           data-testid="toast"
-          className="fixed bottom-5 right-5 left-4 sm:left-auto max-w-[calc(100vw-2rem)] z-50 px-4 py-2.5 rounded-full glass-modal text-xs flex items-center gap-2"
+          className="mobile-toast-pos fixed bottom-24 lg:bottom-5 right-3 sm:right-5 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-sm z-50 px-4 py-2.5 rounded-2xl sm:rounded-full glass-modal text-xs flex items-center gap-2"
         >
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span className="truncate">{toast}</span>

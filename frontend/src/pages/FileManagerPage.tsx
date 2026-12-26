@@ -194,7 +194,7 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
                 key={r.id}
                 type="button"
                 onClick={() => void loadDir(r.path)}
-                className={`px-3 py-1 rounded-full transition-all ${
+                className={`px-3.5 py-2 sm:py-1 rounded-full transition-all min-h-[40px] sm:min-h-0 ${
                   activeRootId === r.id ? "glass-pill text-white" : "text-zinc-400"
                 }`}
               >
@@ -206,7 +206,7 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
             <button
               type="button"
               onClick={() => void loadDir(parentPath)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-pill"
+              className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 rounded-full glass-pill min-h-[40px] sm:min-h-0"
             >
               <ArrowUp className="w-3.5 h-3.5" />
               <span>Su</span>
@@ -220,7 +220,7 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
             type="button"
             data-testid="newfile-open-btn"
             onClick={() => setNewFileOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-full glass-pill min-h-[44px] sm:min-h-0"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
             <span>Nuovo File</span>
@@ -229,12 +229,12 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
             type="button"
             data-testid="mkdir-open-btn"
             onClick={() => setMkdirOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-full glass-pill min-h-[44px] sm:min-h-0"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span>Nuova Cartella</span>
           </button>
-          <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-cta font-medium cursor-pointer">
+          <label className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-full glass-cta font-medium cursor-pointer min-h-[44px] sm:min-h-0">
             <Upload className="w-3.5 h-3.5" />
             <span>Carica File</span>
             <input type="file" className="hidden" onChange={handleUpload} />
@@ -243,9 +243,9 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
       </div>
 
       {/* Directory Listing */}
-      <div className="glass-panel rounded-[22px] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+      <div className="glass-panel rounded-[22px] p-2.5 sm:p-0 overflow-hidden">
+        <div className="responsive-table-wrap">
+          <table className="responsive-card-table w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/10 text-zinc-400">
                 <th className="py-3 px-5 font-medium">Nome</th>
@@ -268,45 +268,47 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
                     data-testid={`file-row-${e.name}`}
                     className="hover:bg-white/[0.03] transition-colors"
                   >
-                    <td className="py-3 px-5">
+                    <td data-label="" className="py-3 px-5">
                       <button
                         type="button"
                         onClick={() => void openFile(e)}
-                        className="inline-flex items-center gap-2.5 text-left hover:text-sky-300"
+                        className="inline-flex items-center gap-2.5 text-left hover:text-sky-300 min-h-[36px] sm:min-h-0"
                       >
                         {e.is_dir ? (
-                          <Folder className="w-4 h-4 text-sky-400" />
+                          <Folder className="w-4 h-4 text-sky-400 shrink-0" />
                         ) : (
-                          <FileText className="w-4 h-4 text-zinc-400" />
+                          <FileText className="w-4 h-4 text-zinc-400 shrink-0" />
                         )}
-                        <span className="font-mono font-medium">{e.name}</span>
+                        <span className="font-mono font-medium break-all">{e.name}</span>
                       </button>
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-zinc-400">
+                    <td data-label="Dimensione" className="py-3 px-4 font-mono tabular-nums text-zinc-400">
                       {e.is_dir ? "—" : formatBytes(e.size_bytes)}
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-400">
+                    <td data-label="Modificato" className="py-3 px-4 font-mono text-zinc-400">
                       {e.modified_at.replace("T", " ")}
                     </td>
-                    <td className="py-3 px-5 text-right whitespace-nowrap space-x-1.5">
-                      {!e.is_dir && (
-                        <a
-                          href={`/api/files/download?path=${encodeURIComponent(e.path)}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill"
+                    <td data-card-actions="" className="py-3 px-5 text-right whitespace-nowrap">
+                      <div className="flex sm:inline-flex items-center gap-2 sm:gap-1.5">
+                        {!e.is_dir && (
+                          <a
+                            href={`/api/files/download?path=${encodeURIComponent(e.path)}`}
+                            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1 rounded-full glass-pill min-h-[38px] sm:min-h-0"
+                          >
+                            <Download className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                            <span>Scarica</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Elimina ${e.name}`}
+                          data-testid={`delete-file-${e.name}`}
+                          onClick={() => setDeleteTarget(e)}
+                          className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300 flex items-center justify-center shrink-0"
                         >
-                          <Download className="w-3 h-3" />
-                          <span>Scarica</span>
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        aria-label={`Elimina ${e.name}`}
-                        data-testid={`delete-file-${e.name}`}
-                        onClick={() => setDeleteTarget(e)}
-                        className="p-1.5 rounded-full glass-pill text-zinc-400 hover:text-rose-300"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                          <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -325,23 +327,23 @@ export function FileManagerPage({ onToast }: { onToast: (msg: string) => void })
           aria-label={`Modifica ${editor.name}`}
         >
           <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={() => setEditor(null)} />
-          <div className="relative z-10 w-full max-w-3xl rounded-[26px] glass-modal p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-sm font-semibold truncate">{editor.path}</div>
+          <div className="relative z-10 w-full max-w-3xl rounded-[26px] glass-modal p-4 sm:p-6 space-y-4 max-h-[90dvh] flex flex-col">
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="font-mono text-xs sm:text-sm font-semibold truncate">{editor.path}</div>
               <button
                 type="button"
                 aria-label="Chiudi editor"
                 onClick={() => setEditor(null)}
-                className="p-1.5 rounded-full glass-pill"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-full glass-pill flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <textarea
-              rows={18}
+              rows={14}
               value={editor.content}
               onChange={(e) => setEditor({ ...editor, content: e.target.value })}
-              className="w-full p-4 rounded-2xl glass-inner font-mono text-xs text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+              className="w-full flex-1 min-h-[200px] p-3 sm:p-4 rounded-2xl glass-inner font-mono text-xs text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
             />
             <div className="flex justify-end gap-2 text-xs">
               <button type="button" onClick={() => setEditor(null)} className="px-4 py-2 rounded-full glass-pill">

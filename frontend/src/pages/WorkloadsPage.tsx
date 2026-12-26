@@ -97,7 +97,7 @@ export function WorkloadsPage({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-full glass-inner p-1 text-xs">
+        <div className="tablist-scroll rounded-full glass-inner p-1 text-xs max-w-full">
           {(
             [
               ["all", "Tutti"],
@@ -110,7 +110,7 @@ export function WorkloadsPage({
               key={k}
               type="button"
               onClick={() => setFilter(k)}
-              className={`px-3.5 py-1 rounded-full transition-all ${
+              className={`shrink-0 px-3.5 py-1.5 sm:py-1 rounded-full transition-all min-h-[34px] sm:min-h-0 ${
                 filter === k ? "glass-pill text-white" : "text-zinc-400"
               }`}
             >

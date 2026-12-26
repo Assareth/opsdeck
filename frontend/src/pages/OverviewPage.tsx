@@ -96,35 +96,35 @@ export function OverviewPage({
   return (
     <div className="space-y-5">
       {/* 1. Hero Server Summary */}
-      <section className="glass-panel rounded-[22px] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
+      <section className="glass-panel rounded-[22px] p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
           <GlassOrbIcon accent="#38bdf8">
             <Cpu className="w-4 h-4" />
           </GlassOrbIcon>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="text-sm font-semibold tracking-tight">{snapshot.server_name}</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-mono bg-emerald-500/15 text-emerald-300">
+              <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-full font-mono bg-emerald-500/15 text-emerald-300">
                 Online · {formatUptime(snapshot.uptime_seconds)}
               </span>
               {inventory?.tailscale?.running && (
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-200 border border-indigo-400/30">
+                <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-200 border border-indigo-400/30 truncate max-w-full">
                   Tailscale: {inventory.tailscale.dns_name || inventory.tailscale.tailnet_ip}
                 </span>
               )}
             </div>
-            <div className="text-xs text-zinc-400 font-mono tabular-nums mt-1 truncate">
+            <div className="text-[11px] sm:text-xs text-zinc-400 font-mono tabular-nums mt-1 break-words sm:truncate">
               {snapshot.os} · {snapshot.cpu.model} · {snapshot.cpu.freq_ghz.toFixed(2)} GHz
               {snapshot.cpu.temp_c !== null ? ` · ${snapshot.cpu.temp_c.toFixed(1)}°C` : ""}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
             onClick={() => onNavigate("services")}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full glass-cta font-medium"
+            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full glass-cta font-medium min-h-[40px] sm:min-h-0"
           >
             <Activity className="w-3.5 h-3.5" />
             <span>Centro Servizi</span>
@@ -132,99 +132,96 @@ export function OverviewPage({
           <button
             type="button"
             onClick={() => onNavigate("terminal")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-full glass-pill min-h-[40px] sm:min-h-0"
           >
             <Terminal className="w-3.5 h-3.5" />
-            <span>Terminale SSH</span>
+            <span>Terminale</span>
           </button>
           <button
             type="button"
             onClick={onRunQuickBackup}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-full glass-pill min-h-[40px] sm:min-h-0"
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>Backup Rapido</span>
+            <span>Backup</span>
           </button>
         </div>
       </section>
 
-      {/* 2. 4 KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="glass-panel glass-panel-interactive rounded-[22px] p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-xs text-zinc-400">
+      {/* 2. 4 KPI Cards (2x2 compact grid on mobile so all core metrics fit above the fold) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="glass-panel glass-panel-interactive rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-[11px] sm:text-xs text-zinc-400 min-w-0">
               <GlassOrbIcon accent="#38bdf8">
                 <Cpu className="w-4 h-4" />
               </GlassOrbIcon>
-              <span>CPU</span>
+              <span className="truncate">CPU</span>
             </div>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full glass-inner tabular-nums">
-              {snapshot.cpu.temp_c !== null ? `${snapshot.cpu.temp_c.toFixed(1)}°C` : "N/D"}
+            <span className="text-[10px] sm:text-xs font-mono px-1.5 sm:px-2.5 py-0.5 rounded-full glass-inner tabular-nums shrink-0">
+              {snapshot.cpu.temp_c !== null ? `${snapshot.cpu.temp_c.toFixed(0)}°C` : "N/D"}
             </span>
           </div>
-          <div>
-            <div className="text-2xl font-semibold font-mono tabular-nums tracking-tight">
+          <div className="min-w-0">
+            <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums tracking-tight">
               {snapshot.cpu.usage_percent.toFixed(1)}%
             </div>
-            <div className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5">
-              Load {snapshot.cpu.load_avg.map((l) => l.toFixed(2)).join(" / ")} · {snapshot.cpu.cores}C/{snapshot.cpu.threads}T
+            <div className="text-[10px] sm:text-xs text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
+              Load {snapshot.cpu.load_avg[0].toFixed(2)} · {snapshot.cpu.cores}C/{snapshot.cpu.threads}T
             </div>
           </div>
           <MiniSparkline values={history.map((p) => p.cpu)} color="#38bdf8" id="cpu" />
         </div>
 
-        <div className="glass-panel glass-panel-interactive rounded-[22px] p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-xs text-zinc-400">
+        <div className="glass-panel glass-panel-interactive rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-[11px] sm:text-xs text-zinc-400 min-w-0">
               <GlassOrbIcon accent="#818cf8">
                 <MemoryStick className="w-4 h-4" />
               </GlassOrbIcon>
-              <span>RAM {snapshot.memory.total_gb.toFixed(0)} GB</span>
+              <span className="truncate">RAM</span>
             </div>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full glass-inner tabular-nums">
-              {snapshot.memory.percent.toFixed(1)}%
+            <span className="text-[10px] sm:text-xs font-mono px-1.5 sm:px-2.5 py-0.5 rounded-full glass-inner tabular-nums shrink-0">
+              {snapshot.memory.percent.toFixed(0)}%
             </span>
           </div>
-          <div>
-            <div className="text-2xl font-semibold font-mono tabular-nums tracking-tight">
-              {snapshot.memory.used_gb.toFixed(2)}{" "}
-              <span className="text-xs font-normal text-zinc-400">GB</span>
+          <div className="min-w-0">
+            <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums tracking-tight">
+              {snapshot.memory.used_gb.toFixed(1)}{" "}
+              <span className="text-[11px] sm:text-xs font-normal text-zinc-400">/{snapshot.memory.total_gb.toFixed(0)}G</span>
             </div>
-            <div className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5">
-              {snapshot.memory.available_gb.toFixed(2)} GB liberi
-              {snapshot.memory.swap_total_gb
-                ? ` · Swap ${(snapshot.memory.swap_used_gb || 0).toFixed(1)}/${snapshot.memory.swap_total_gb.toFixed(0)} GB`
-                : ""}
+            <div className="text-[10px] sm:text-xs text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
+              {snapshot.memory.available_gb.toFixed(1)} GB liberi
             </div>
           </div>
           <MiniSparkline values={history.map((p) => p.ram)} color="#818cf8" id="ram" />
         </div>
 
-        <div className="glass-panel glass-panel-interactive rounded-[22px] p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-xs text-zinc-400">
+        <div className="glass-panel glass-panel-interactive rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-[11px] sm:text-xs text-zinc-400 min-w-0">
               <GlassOrbIcon accent={snapshot.storage.warning ? "#fbbf24" : "#34d399"}>
                 <HardDrive className="w-4 h-4" />
               </GlassOrbIcon>
-              <span>SSD {snapshot.storage.total_gb.toFixed(0)} GB</span>
+              <span className="truncate">SSD</span>
             </div>
             <span
-              className={`text-xs font-mono px-2.5 py-0.5 rounded-full ${
+              className={`text-[10px] sm:text-xs font-mono px-1.5 sm:px-2.5 py-0.5 rounded-full shrink-0 ${
                 snapshot.storage.warning
                   ? "bg-amber-500/15 text-amber-300"
                   : "bg-emerald-500/15 text-emerald-300"
               }`}
             >
-              {snapshot.storage.percent.toFixed(1)}%
+              {snapshot.storage.percent.toFixed(0)}%
             </span>
           </div>
-          <div>
-            <div className="text-2xl font-semibold font-mono tabular-nums tracking-tight">
-              {snapshot.storage.used_gb.toFixed(1)}{" "}
-              <span className="text-xs font-normal text-zinc-400">GB</span>
+          <div className="min-w-0">
+            <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums tracking-tight">
+              {snapshot.storage.used_gb.toFixed(0)}{" "}
+              <span className="text-[11px] sm:text-xs font-normal text-zinc-400">/{snapshot.storage.total_gb.toFixed(0)}G</span>
             </div>
-            <div className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5">
-              {snapshot.storage.free_gb.toFixed(1)} GB disponibili
+            <div className="text-[10px] sm:text-xs text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
+              {snapshot.storage.free_gb.toFixed(0)} GB liberi
             </div>
           </div>
           <MiniSparkline
@@ -234,24 +231,24 @@ export function OverviewPage({
           />
         </div>
 
-        <div className="glass-panel glass-panel-interactive rounded-[22px] p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5 text-xs text-zinc-400">
+        <div className="glass-panel glass-panel-interactive rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 text-[11px] sm:text-xs text-zinc-400 min-w-0">
               <GlassOrbIcon accent="#c084fc">
                 <Globe className="w-4 h-4" />
               </GlassOrbIcon>
-              <span>Rete</span>
+              <span className="truncate">Rete</span>
             </div>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full glass-inner">
-              ↓↑ Live
+            <span className="text-[10px] sm:text-xs font-mono px-1.5 sm:px-2.5 py-0.5 rounded-full glass-inner shrink-0">
+              Live
             </span>
           </div>
-          <div>
-            <div className="text-lg font-semibold font-mono tabular-nums tracking-tight">
+          <div className="min-w-0">
+            <div className="text-base sm:text-lg font-semibold font-mono tabular-nums tracking-tight truncate">
               ↓ {snapshot.network.rx_kbps.toFixed(1)} KB/s
             </div>
-            <div className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5">
-              ↑ {snapshot.network.tx_kbps.toFixed(1)} KB/s · Tot {snapshot.network.total_rx_gb.toFixed(1)} GB RX
+            <div className="text-[10px] sm:text-xs text-zinc-400 font-mono tabular-nums mt-0.5 truncate">
+              ↑ {snapshot.network.tx_kbps.toFixed(1)} KB/s
             </div>
           </div>
           <MiniSparkline values={history.map((p) => p.net_rx)} color="#c084fc" id="net" />
@@ -390,7 +387,7 @@ export function OverviewPage({
             <button
               type="button"
               onClick={() => onNavigate("ops")}
-              className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1"
+              className="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2 -mr-2"
             >
               <span>Gestisci link</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -552,7 +549,7 @@ export function OverviewPage({
               type="button"
               aria-pressed={showCpu}
               onClick={() => setShowCpu((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1 rounded-full transition-all min-h-[40px] sm:min-h-0 ${
                 showCpu ? "glass-pill text-white" : "text-zinc-500"
               }`}
             >
@@ -563,7 +560,7 @@ export function OverviewPage({
               type="button"
               aria-pressed={showRam}
               onClick={() => setShowRam((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1 rounded-full transition-all min-h-[40px] sm:min-h-0 ${
                 showRam ? "glass-pill text-white" : "text-zinc-500"
               }`}
             >
@@ -573,9 +570,9 @@ export function OverviewPage({
           </div>
         </div>
 
-        <div className="h-52 w-full">
+        <div className="h-44 sm:h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={history}>
+            <AreaChart data={history} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="gCpu" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.35} />
@@ -587,8 +584,8 @@ export function OverviewPage({
                 </linearGradient>
               </defs>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="time" stroke="#71717a" fontSize={10} tickLine={false} />
-              <YAxis domain={[0, 100]} stroke="#71717a" fontSize={10} tickLine={false} unit="%" />
+              <XAxis dataKey="time" stroke="#71717a" fontSize={10} tickLine={false} minTickGap={28} />
+              <YAxis domain={[0, 100]} stroke="#71717a" fontSize={10} tickLine={false} width={40} unit="%" />
               <Tooltip
                 contentStyle={{
                   background: "rgba(18, 22, 34, 0.9)",

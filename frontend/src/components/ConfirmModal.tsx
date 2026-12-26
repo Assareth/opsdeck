@@ -75,14 +75,14 @@ export function ConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       data-testid="confirm-modal"
     >
       <div className="fixed inset-0 bg-black/60 backdrop-blur-md" onClick={() => !submitting && onCancel()} />
-      <div className="relative z-10 w-full max-w-sm rounded-[24px] glass-modal p-6 space-y-4">
+      <div className="relative z-10 w-full max-w-sm rounded-[24px] glass-modal p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-300">

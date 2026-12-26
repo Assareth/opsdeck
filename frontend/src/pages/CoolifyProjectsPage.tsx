@@ -164,11 +164,11 @@ export function CoolifyProjectsPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs w-full lg:w-auto">
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-full glass-pill min-h-[40px] sm:min-h-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>Aggiorna</span>
@@ -176,7 +176,7 @@ export function CoolifyProjectsPage({
             <button
               type="button"
               onClick={() => void handleGockerLogs()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-full glass-pill min-h-[40px] sm:min-h-0"
             >
               <span>Log Gocker</span>
             </button>
@@ -185,7 +185,7 @@ export function CoolifyProjectsPage({
                 <button
                   type="button"
                   onClick={() => void handleCopy("gocker-url", gockerUrl)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-full glass-pill min-h-[40px] sm:min-h-0"
                 >
                   {copiedKey === "gocker-url" ? (
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -198,9 +198,9 @@ export function CoolifyProjectsPage({
                   href={gockerUrl}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full glass-cta font-medium"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full glass-cta font-medium min-h-[40px] sm:min-h-0"
                 >
-                  <span>Apri Pannello Gocker</span>
+                  <span>Apri Gocker</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </>
@@ -292,7 +292,7 @@ export function CoolifyProjectsPage({
           <button
             type="button"
             onClick={() => void openAgentKit()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full glass-pill text-xs"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full glass-pill text-xs min-h-[44px] sm:min-h-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-purple-300" />
             <span>Agent Deploy Kit</span>

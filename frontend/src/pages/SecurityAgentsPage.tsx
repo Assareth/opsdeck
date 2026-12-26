@@ -211,13 +211,13 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
             {scopes.map((sc) => (
               <label
                 key={sc}
-                className="flex items-center gap-2 p-2 rounded-xl glass-inner cursor-pointer font-mono"
+                className="flex items-center gap-2.5 px-3 py-2.5 sm:p-2 rounded-xl glass-inner cursor-pointer font-mono min-h-[44px] sm:min-h-0"
               >
                 <input
                   type="checkbox"
                   checked={selectedScopes.includes(sc)}
                   onChange={() => toggleScope(sc)}
-                  className="accent-sky-400"
+                  className="w-4 h-4 accent-sky-400 shrink-0"
                 />
                 <span className="truncate">{sc}</span>
               </label>
@@ -233,7 +233,7 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
           <button
             type="submit"
             disabled={selectedScopes.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full glass-cta text-xs font-medium disabled:opacity-50"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full glass-cta text-xs font-medium disabled:opacity-50 min-h-[44px] sm:min-h-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Genera Token Revocabile</span>
@@ -297,7 +297,7 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
               Configurazioni MCP & CLI pronte per i tuoi Agenti
             </h2>
           </div>
-          <div className="inline-flex flex-wrap max-w-full rounded-full glass-inner p-1 text-xs">
+          <div className="tablist-scroll rounded-full glass-inner p-1 text-xs max-w-full">
             {(
               [
                 ["codex", "Codex TOML"],
@@ -310,7 +310,7 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
                 key={k}
                 type="button"
                 onClick={() => setMcpTab(k)}
-                className={`px-3 py-1 rounded-full ${
+                className={`shrink-0 px-3 py-1.5 sm:py-1 rounded-full min-h-[34px] sm:min-h-0 ${
                   mcpTab === k ? "glass-pill text-white" : "text-zinc-400"
                 }`}
               >
@@ -362,15 +362,15 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
             <button
               type="button"
               onClick={() => void loadAll(auditActor, auditAction)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-pill"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-full glass-pill min-h-[44px] sm:min-h-0"
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
               <span>Filtra</span>
             </button>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="responsive-table-wrap p-2.5 sm:p-0">
+          <table className="responsive-card-table w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/10 text-zinc-400">
                 <th className="py-2.5 px-5 font-medium">Timestamp</th>
@@ -390,15 +390,15 @@ export function SecurityAgentsPage({ onToast }: { onToast: (msg: string) => void
               ) : (
                 audits.map((a) => (
                   <tr key={a.id} className="hover:bg-white/[0.03]">
-                    <td className="py-2.5 px-5 font-mono text-zinc-400">
+                    <td data-label="Timestamp" className="py-2.5 px-5 font-mono text-zinc-400">
                       {a.timestamp.replace("T", " ")}
                     </td>
-                    <td className="py-2.5 px-4 font-mono">
+                    <td data-label="Attore" className="py-2.5 px-4 font-mono">
                       {a.actor} <span className="text-zinc-500">({a.actor_type})</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-sky-300">{a.action}</td>
-                    <td className="py-2.5 px-4 font-mono truncate max-w-xs">{a.resource}</td>
-                    <td className="py-2.5 px-5 font-mono">
+                    <td data-label="Azione" className="py-2.5 px-4 font-mono text-sky-300">{a.action}</td>
+                    <td data-label="Risorsa" className="py-2.5 px-4 font-mono truncate max-w-full sm:max-w-xs">{a.resource}</td>
+                    <td data-label="Esito" className="py-2.5 px-5 font-mono">
                       <span
                         className={
                           a.status === "ok"
