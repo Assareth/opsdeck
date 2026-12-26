@@ -1,0 +1,67 @@
+{
+  "id": "/",
+  "name": "OpsDeck — Server Control Panel",
+  "short_name": "OpsDeck",
+  "description": "Pannello self-hosted per monitoraggio, Docker, servizi, terminale SSH, backup e sicurezza del server.",
+  "lang": "it",
+  "start_url": "/#/overview",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#07080d",
+  "theme_color": "#07080d",
+  "categories": ["utilities", "productivity", "developer"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Panoramica",
+      "short_name": "Home",
+      "url": "/#/overview",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Centro Servizi",
+      "short_name": "Servizi",
+      "url": "/#/services",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Docker",
+      "short_name": "Docker",
+      "url": "/#/docker",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Terminale SSH",
+      "short_name": "SSH",
+      "url": "/#/terminal",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

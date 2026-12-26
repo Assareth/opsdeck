@@ -18,9 +18,12 @@ import {
   AlertTriangle,
   Bell,
   MoreHorizontal,
+  Download,
+  Share,
 } from "lucide-react";
 import type { AuthSession, TabId } from "../types";
 import { formatUptime } from "../lib/api";
+import { usePwaInstall } from "../lib/pwa";
 
 const NAV_GROUPS: {
   group: string;
@@ -85,6 +88,7 @@ export function Layout({
   children: React.ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { canInstall, showIosHint, install } = usePwaInstall();
   const currentTitle = ALL_NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? "Panoramica";
   const isMoreActive = !BOTTOM_NAV_IDS.includes(activeTab);
 
@@ -287,6 +291,28 @@ export function Layout({
               RAM totale: {ramTotalGb ? `${ramTotalGb.toFixed(0)} GB` : "n/d"}
             </div>
           </div>
+
+          {canInstall && (
+            <button
+              type="button"
+              data-testid="pwa-install-btn"
+              onClick={() => {
+                void install();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-3.5 py-2.5 lg:py-2 rounded-2xl glass-cta text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] lg:min-h-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Installa App</span>
+            </button>
+          )}
+
+          {!canInstall && showIosHint && (
+            <div className="lg:hidden px-3 py-2.5 rounded-2xl glass-inner text-[11px] text-zinc-300 flex items-center gap-2 leading-snug">
+              <Share className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>Per installare su iPhone: Condividi → Aggiungi a Home</span>
+            </div>
+          )}
 
           <button
             type="button"
