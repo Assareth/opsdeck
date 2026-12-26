@@ -171,20 +171,26 @@ alpha = string.ascii_letters + string.digits + "!@#_"
 pw = "".join(secrets.choice(alpha) for _ in range(18))
 secret_key = secrets.token_hex(32)
 agent_key = "mi9_boot_" + secrets.token_hex(20)
+runner_token = secrets.token_hex(32)
+deployer_token = secrets.token_hex(32)
 salt = secrets.token_bytes(16)
 digest = hashlib.scrypt(pw.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
 pw_hash = f"scrypt${salt.hex()}${digest.hex()}"
+# Docker Compose env_file interpolates '$': write each hash '$' as '$$'.
+pw_hash_escaped = pw_hash.replace("$", "$$")
 print(f"ADMIN_PASS={shlex.quote(pw)}")
 print(f"SECRET_KEY={shlex.quote(secret_key)}")
 print(f"AGENT_KEY={shlex.quote(agent_key)}")
-print(f"ADMIN_HASH={shlex.quote(pw_hash)}")
+print(f"RUNNER_TOKEN={shlex.quote(runner_token)}")
+print(f"DEPLOYER_TOKEN={shlex.quote(deployer_token)}")
+print(f"ADMIN_HASH={shlex.quote(pw_hash_escaped)}")
 PY
 )"
   (
     umask 077
     cat > "$REPO_DIR/.env" <<EOF
 ADMIN_USERNAME=admin
-ADMIN_PASSWORD=unused-hash-active
+ADMIN_PASSWORD=
 ADMIN_PASSWORD_HASH=${ADMIN_HASH}
 SECRET_KEY=${SECRET_KEY}
 DEMO_MODE=false
@@ -193,6 +199,16 @@ OLLAMA_URL=http://host.docker.internal:11434
 COOLIFY_URL=http://host.docker.internal:8000
 COOLIFY_API_TOKEN=
 AGENT_API_KEY=${AGENT_KEY}
+ENABLE_BOOTSTRAP_AGENT_KEY=false
+OPSDECK_RUNNER_TOKEN=${RUNNER_TOKEN}
+OPSDECK_DEPLOYER_TOKEN=${DEPLOYER_TOKEN}
+OPSDECK_RUNNER_SUBNET=172.31.0.0/24
+OPSDECK_UID=$(id -u)
+OPSDECK_GID=$(id -g)
+OPSDECK_RUNNER_UID=$(id -u)
+OPSDECK_RUNNER_GID=$(id -g)
+OPSDECK_DEPLOYER_UID=$(id -u)
+OPSDECK_DEPLOYER_GID=$(id -g)
 PROJECTS_DIR=${PROJECTS_DIR}
 TERMINAL_ENABLED=true
 SSH_HOST=host.docker.internal

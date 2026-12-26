@@ -126,8 +126,39 @@ if docker container inspect mi9-dashboard >/dev/null 2>&1; then
   else
     report "FAIL" "container_compose" "docker compose non operativo dentro mi9-dashboard"
   fi
+
+  MOUNTS="$(docker inspect --format '{{range .Mounts}}{{.Destination}} {{end}}' mi9-dashboard 2>/dev/null || true)"
+  case " $MOUNTS " in
+    *" /var/run/docker.sock "*) report "FAIL" "docker_socket_isolation" "mi9-dashboard monta direttamente /var/run/docker.sock" ;;
+    *) report "PASS" "docker_socket_isolation" "mi9-dashboard senza mount diretto di /var/run/docker.sock" ;;
+  esac
 else
   report "WARN" "container_state" "Container mi9-dashboard non ancora avviato"
+fi
+
+for svc in opsdeck-runner opsdeck-deployer; do
+  if docker container inspect "$svc" >/dev/null 2>&1; then
+    SV_RUNNING="$(docker inspect --format='{{.State.Running}}' "$svc" 2>/dev/null || echo false)"
+    SV_HEALTH="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$svc" 2>/dev/null || echo none)"
+    if [ "$SV_RUNNING" = "true" ] && { [ "$SV_HEALTH" = "healthy" ] || [ "$SV_HEALTH" = "none" ]; }; then
+      report "PASS" "${svc}_state" "$svc running (health=$SV_HEALTH)"
+    else
+      report "FAIL" "${svc}_state" "$svc running=$SV_RUNNING health=$SV_HEALTH"
+    fi
+  else
+    report "FAIL" "${svc}_state" "Container $svc non trovato"
+  fi
+done
+
+if docker container inspect mi9-docker-proxy >/dev/null 2>&1; then
+  PX_RUNNING="$(docker inspect --format='{{.State.Running}}' mi9-docker-proxy 2>/dev/null || echo false)"
+  if [ "$PX_RUNNING" = "true" ]; then
+    report "PASS" "docker_proxy_state" "mi9-docker-proxy running"
+  else
+    report "FAIL" "docker_proxy_state" "mi9-docker-proxy running=$PX_RUNNING"
+  fi
+else
+  report "FAIL" "docker_proxy_state" "Container mi9-docker-proxy non trovato"
 fi
 
 if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then

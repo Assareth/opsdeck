@@ -7,17 +7,48 @@ services:
     container_name: mi9-dashboard
     restart: unless-stopped
     init: true
+    # Unprivileged runtime user (host data/projects directories must be owned by this UID/GID)
+    user: "${OPSDECK_UID:-1000}:${OPSDECK_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env
+    # Docker access via the restricted socket proxy (no direct docker.sock mount)
+    # Script workloads execute in the isolated opsdeck-runner service, not in this container.
+    environment:
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      OPSDECK_RUNNER_URL: http://opsdeck-runner:8092
+      OPSDECK_RUNNER_TOKEN: ${OPSDECK_RUNNER_TOKEN:?set OPSDECK_RUNNER_TOKEN to a random 32+ char value}
+      OPSDECK_DEPLOYER_URL: http://opsdeck-deployer:8093
+      OPSDECK_DEPLOYER_TOKEN: ${OPSDECK_DEPLOYER_TOKEN:?set OPSDECK_DEPLOYER_TOKEN to a random 32+ char value}
+      OPSDECK_RUNNER_SUBNET: ${OPSDECK_RUNNER_SUBNET:-172.31.0.0/24}
+      HOME: /tmp
+      USER: opsdeck
+      LOGNAME: opsdeck
+    depends_on:
+      - docker-socket-proxy
+      - opsdeck-runner
+      - opsdeck-deployer
     ports:
       - "${DASHBOARD_BIND_HOST:-0.0.0.0}:${DASHBOARD_PORT:-8088}:8000"
+    networks:
+      - default
+      - docker_proxy_net
+      - deploy_api_net
+      - runner_net
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Patched Docker service: uses list/stats/logs APIs only (no inspect endpoints)
+      - ./backend/app/services/docker_service.py:/app/app/services/docker_service.py:ro
       - /sys:/sys:ro
       - /proc:/host/proc:ro
       - /etc/os-release:/host/etc/os-release:ro
       - /etc/hostname:/host/etc/hostname:ro
       - ./data:/app/data
+      # SSH key mount is read-only; omit it if SSH terminal profiles are not used.
       - ./ssh:/app/ssh:ro
       - /srv/projects:/srv/projects
     extra_hosts:
@@ -32,21 +63,160 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  opsdeck-runner:
+    image: mi9-control/dashboard:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opsdeck-runner
+    restart: unless-stopped
+    init: true
+    user: "${OPSDECK_RUNNER_UID:-1000}:${OPSDECK_RUNNER_GID:-1000}"
+    command: ["uvicorn", "app.runner_service:app", "--host", "0.0.0.0", "--port", "8092", "--workers", "1", "--proxy-headers"]
+    environment:
+      OPSDECK_RUNNER_TOKEN: ${OPSDECK_RUNNER_TOKEN:?set OPSDECK_RUNNER_TOKEN to a random 32+ char value}
+      OPSDECK_RUNNER_PROJECTS_DIR: /srv/projects
+      OPSDECK_RUNNER_LOG_DIR: /app/data/runner-logs
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOME: /tmp
+      USER: opsdeck
+      LOGNAME: opsdeck
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=3)\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - runner_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      - /app/data/runner-logs:rw,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=700
+    volumes:
+      - /srv/projects:/srv/projects:rw
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  opsdeck-deployer:
+    image: mi9-control/dashboard:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opsdeck-deployer
+    restart: unless-stopped
+    init: true
+    user: "${OPSDECK_DEPLOYER_UID:-1000}:${OPSDECK_DEPLOYER_GID:-1000}"
+    command: ["uvicorn", "app.deployer_service:app", "--host", "0.0.0.0", "--port", "8093", "--workers", "1", "--proxy-headers"]
+    environment:
+      OPSDECK_DEPLOY_TOKEN: ${OPSDECK_DEPLOYER_TOKEN:?set OPSDECK_DEPLOYER_TOKEN to a random 32+ char value}
+      OPSDECK_DEPLOYER_PROJECTS_DIR: /srv/projects
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      DOCKER_CONFIG: /tmp/docker-config
+      PYTHONDONTWRITEBYTECODE: "1"
+      HOME: /tmp
+      USER: opsdeck
+      LOGNAME: opsdeck
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8093/health', timeout=3)\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - deploy_api_net
+      - deploy_proxy_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    volumes:
+      - /srv/projects:/srv/projects:rw
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy@sha256:2cfd6b651b35e7721f16a1c7920e2892ba1d24f534c66395881e3777b6335774
     container_name: mi9-docker-proxy
-    profiles: ["hardened-proxy"]
     restart: unless-stopped
     environment:
       CONTAINERS: 1
       IMAGES: 1
       INFO: 1
       SYSTEM: 1
-      EXEC: 1
-      POST: 1
       NETWORKS: 1
       VOLUMES: 1
+      EVENTS: 1
+      VERSION: 1
+      PING: 1
+      EXEC: 0
+      POST: 0
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      ALLOW_RESTARTS: 1
+      BIND_CONFIG: 172.28.0.2:2375
+    networks:
+      docker_proxy_net:
+        ipv4_address: 172.28.0.2
+      deploy_proxy_net:
+        ipv4_address: 172.29.0.2
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     mem_limit: 64m
     cpus: 0.25
+    pids_limit: 64
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  # Monitoring-only Docker API frontend: dashboard + proxy, no egress.
+  docker_proxy_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+  # Deploy Docker API frontend: deployer + proxy only, no egress.
+  deploy_proxy_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+  # Dashboard <-> deployer API, no egress.
+  deploy_api_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # Isolated runner network (egress allowed for workloads; dashboard rejects requests from this subnet).
+  runner_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24

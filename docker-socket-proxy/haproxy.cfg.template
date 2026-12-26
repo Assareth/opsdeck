@@ -1,0 +1,93 @@
+global
+    log stdout format raw daemon "${LOG_LEVEL}"
+
+    pidfile /run/haproxy.pid
+    maxconn 4000
+
+    # Turn on stats unix socket
+    server-state-file /var/lib/haproxy/server-state
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    option http-server-close
+    option redispatch
+    retries 3
+    timeout http-request 10s
+    timeout queue 1m
+    timeout connect 10s
+    timeout client 10m
+    timeout server 10m
+    timeout http-keep-alive 10s
+    timeout check 10s
+    maxconn 3000
+
+    # Allow seamless reloads
+    load-server-state-from-file global
+
+    # Use provided example error pages
+    errorfile 400 /usr/local/etc/haproxy/errors/400.http
+    errorfile 403 /usr/local/etc/haproxy/errors/403.http
+    errorfile 408 /usr/local/etc/haproxy/errors/408.http
+    errorfile 500 /usr/local/etc/haproxy/errors/500.http
+    errorfile 502 /usr/local/etc/haproxy/errors/502.http
+    errorfile 503 /usr/local/etc/haproxy/errors/503.http
+    errorfile 504 /usr/local/etc/haproxy/errors/504.http
+
+backend dockerbackend
+    server dockersocket $SOCKET_PATH
+
+backend docker-events
+    server dockersocket $SOCKET_PATH
+    timeout server 0
+
+frontend dockerfrontend
+    bind ${BIND_CONFIG}
+    # OpsDeck hardened proxy: read-only Docker API + start/stop/restart/kill only.
+    # No build, create, exec, image pull, volume/network mutation or prune.
+    http-request deny unless METH_GET || METH_POST
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(containers/create|containers/prune|containers/[a-zA-Z0-9_.-]+/(exec|update|rename|archive)|exec|build|commit|auth|secrets|swarm|nodes|services|configs|plugins|session) }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(images/(create|build|prune|get|load|push)|volumes/(create|prune)|networks/(create|prune|connect|disconnect)|system/(prune|check)) }
+    # Block inspect/export/archive endpoints (would expose container Env secrets and filesystem)
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/(json|export|archive|top|changes|attach|resize)$ }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/images/[a-zA-Z0-9_.:-]+/(json|history|get)$ }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/images/get$ }
+
+    # POST actions allowed: container lifecycle only
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/((stop)|(restart)|(kill))$ } { env(ALLOW_RESTARTS) -m bool }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/start$ } { env(ALLOW_START) -m bool }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/stop$ } { env(ALLOW_STOP) -m bool }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/pause$ } { env(ALLOW_PAUSE) -m bool }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers/[a-zA-Z0-9_.-]+/unpause$ } { env(ALLOW_UNPAUSE) -m bool }
+
+    # Read-only endpoints (GET only enforced below)
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/containers } { env(CONTAINERS) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/images } { env(IMAGES) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/info } { env(INFO) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/networks } { env(NETWORKS) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/volumes } { env(VOLUMES) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/system } { env(SYSTEM) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/version } { env(VERSION) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/_ping } { env(PING) -m bool }
+    http-request allow if { method GET } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/events } { env(EVENTS) -m bool }
+    http-request deny
+    default_backend dockerbackend
+
+    use_backend docker-events if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/events }
+
+frontend deployfrontend
+    # Dedicated deploy API: reachable only by opsdeck-deployer on deploy_proxy_net.
+    # The dashboard is not attached to that network and cannot reach this listener.
+    bind 172.29.0.2:2375
+    http-request deny unless METH_GET || METH_POST || METH_DELETE || METH_HEAD
+    # Defense in depth: never expose interactive/file/privileged endpoints even on the deploy frontend.
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(containers/[a-zA-Z0-9_.-]+/(exec|attach|archive|export|update|commit|top|changes|resize|pause|unpause|copy)|exec|auth|secrets|swarm|nodes|services|configs|plugins|session|commit|distribution) }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(containers|images|networks|volumes|system|build)/prune }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(images/(get|load|push)|images/[a-zA-Z0-9_.:-]+/(get|history|push|tag)) }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/system/(df|check) }
+    http-request deny if { method DELETE } { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/(images|volumes)/ }
+    http-request allow
+    default_backend dockerbackend
+    use_backend docker-events if { path,url_dec -m reg -i ^(/v[\d\.]+)?(/libpod)?/events }
